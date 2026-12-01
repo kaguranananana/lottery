@@ -7,7 +7,8 @@
 优先狩猎以下高价值问题：
 - **库存与并发一致性破坏**：超卖、少扣、非原子扣减、分布式锁作用域错误/提前释放/未防误删、缓存与数据库双写不一致。
 - **事务与异步链路失真**：事务边界错误（长事务、嵌套传播异常、事务内调外部 IO）、RocketMQ / 本地消息表（Outbox）发奖漏发或重复消费未做幂等、Worker 补偿死循环或状态机非法跳转。
-- **静默吞错与违规降级**：违反 `AGENTS.md` 的 root-cause-first 原则，新增无依据的 fallback、静默 `catch`、特例补丁掩盖主链路错误。
+- **静默吞错、过度防御与违规降级**：违反 `AGENTS.md` 的 root-cause-first 原则，新增无依据的 fallback、给必填配置/环境变量加隐式默认值、重复校验上游已保证的不变量、静默 `catch` 或特例补丁掩盖主链路错误。
+- **重复造轮子、过度抽象与自明性退化**：新增通用逻辑未复用项目已有公共能力（审查时主动检索同类工具/仓储方法）；仅为单一场景硬套接口、工厂或无意义多层包装、残留死代码，或把直线业务主线切碎导致难以顺读。
 - **数据语义与兼容性破坏**：分库分表路由键缺失、SQL 语义变更、破坏既有业务接口或破坏 MySQL 连接/自动提交行为（注意 `pom.xml` 中 `mysql-connector-java` 8.0.29 约束）。
 - **规范过时**：改动违反 `AGENTS.md` 约定，或使 `.trellis/spec/` / `docs/PROJECT_STATUS.md` 关键事实失效。
 
@@ -18,8 +19,8 @@
 | 风险等级 | 典型路径 / 改动范围 | 门禁要求 |
 | --- | --- | --- |
 | **Low（低风险）** | `docs/`、`doc/`、`README.md`、注释/文案修正、纯单测补充（不改生产代码） | 跑通对应构建与测试后，可直接提交推送 |
-| **Medium（中风险）** | `lottery-common/`、`lottery-interfaces/`、`lottery-domain/` 中非并发/非状态机常规逻辑（如 `support/`、纯算法策略） | 构建测试全绿 + **Codex 独立上下文 review** + 人类审阅证据与 diff 摘要后确认提交 |
-| **High（高风险）** | `lottery-domain/.../activity/`、`lottery-domain/.../award/`、`lottery-application/mq/`、`lottery-application/process/`、`lottery-application/worker/`、`lottery-infrastructure/lock/`、`lottery-infrastructure/cache/`、`lottery-infrastructure/dao/`、`lottery-infrastructure/repository/`、`pom.xml`、SQL/Schema 文件、`AGENTS.md`、`REVIEW.md`、`.codex/`、`.agents/` | 构建测试全绿 + **Codex 深度 review（并发/幂等/事务/回滚检查）** + **人类逐块审阅核心 diff** 后确认提交 |
+| **Medium（中风险）** | `lottery-common/`、`lottery-interfaces/`、`lottery-domain/` 中非并发/非状态机常规逻辑（如 `support/`、纯算法策略） | 构建测试全绿 + **Codex 独立上下文 review（`0 Important`）** 后自动提交推送并附主线摘要（超 3 轮未收敛时升级人工） |
+| **High（高风险）** | `lottery-domain/.../activity/`、`lottery-domain/.../award/`、`lottery-application/mq/`、`lottery-application/process/`、`lottery-application/worker/`、`lottery-infrastructure/lock/`、`lottery-infrastructure/cache/`、`lottery-infrastructure/dao/`、`lottery-infrastructure/repository/`、`pom.xml`、SQL/Schema 文件、`AGENTS.md`、`REVIEW.md`、`.codex/`、`.agents/` | 构建测试全绿 + **Codex 深度 review（`--deep`，并发/幂等/事务/回滚检查）** + **人类按 VS Code 重点文件导览审阅核心改动** 后确认提交 |
 
 ## 3. 跳过路径（无需审查）
 
@@ -34,6 +35,7 @@
    - `[Nit]`：可读性或局部结构建议。**每次 review 最多 2 条**；纯格式/命名风格问题直接忽略。
    - `[Pre-existing]`：diff 之外的存量问题（含源码现状中的历史降级/吞错）。仅记录，不阻塞当前提交。
 4. **验证与回滚检查（Medium / High）**：检查是否给出真实 `mvn test` / 定向测试命令与结果，以及出问题时的回滚方式（代码 `git revert` 与 SQL/数据影响评估）。
+5. **禁止制造过度防御**：只对真实可触发的业务、并发或开发路径报 `[Important]`；不得为几乎不可能出现的极端输入要求堆砌额外防御分支或校验逻辑。
 
 ## 5. 收敛规则与演进闭环
 
