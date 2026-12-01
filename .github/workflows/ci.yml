@@ -1,0 +1,19 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "8"
+          cache: maven
+      # 仅运行不依赖本机 MySQL/Redis/RocketMQ 的确定性单测（pom.xml 已排除 *ManualIT）。
+      - name: Run unit tests
+        run: mvn -B test
