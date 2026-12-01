@@ -1,6 +1,6 @@
 # Lottery 开发记录
 
-记录有实质内容的开发、调试和评估进展。每条写明实际改动、相关文件、实际执行的检查及结果、重要决定和后续事项；不记录普通问答或无实质内容的小改动。历史 Trellis 会话日志保留在 `.trellis/workspace/`。
+记录有实质内容的开发、调试和评估进展。每条写明实际改动、相关文件、实际执行的检查及结果、重要决定和后续事项；不记录普通问答或个人本机运维流水账。
 
 ## 2026-10-24 · 精简 Trellis 开发入口
 
@@ -74,7 +74,7 @@
 - 移除分库分表路由与 XXL-JOB。新增 V6 旁路合库和 V7 Outbox 迁移。抽奖边界验证 Servlet Principal，经 Semaphore 和 Redis Lua 准入后进入原事务链路。活动补偿使用到期时间索引，库存与发奖补偿使用独立重试索引。
 - TX2 提交后用有界工作池投递。补偿按重试时间有界扫描，回调按代数更新，TX3 账本与状态原子提交。修复 Redis 固定值处理标记导致的所有权竞争及模拟发奖状态分步写入。保留 BLOCKED 数据用于人工对账。
 - 真实 MySQL 验证迁移冲突回滚和 V7 保留 159,917 笔隔离历史订单。Java 8 默认 52 项、独立中间件全量 77 项、补充定向 32 项及最终定向 41 项全部通过。故障演练中进程在提交后发送前被终止，Spring 原生补偿在重启就绪后约 2.66 秒完成库存、发奖和事件状态，复用原订单，账本一条。
-- 最终 JMeter 测试覆盖正常、升压、350 突发、单用户、慢 SQL、限流开关及异步排空。初版 350 突发复现补偿占用实时投递配额，限制补偿许可至四分之一并将工作线程从 4 调至 6。复测库存 P99 上界为 498 ms，原为 10,097 ms。不限流 150 RPS 短测仍有明显积压，120 RPS 持续 195 秒通过。最终隔离库共 236,328 笔订单与账本对齐，Redis/MySQL 奖品库存一致。原始证据、命令、对照边界与待部署事项见 [实测报告](single-db-load-test.md)。
+- 最终 JMeter 测试覆盖正常、升压、350 突发、单用户、慢 SQL、限流开关及异步排空。初版 350 突发复现补偿占用实时投递配额，限制补偿许可至四分之一并将工作线程从 4 调至 6。复测库存 P99 上界为 498 ms，原为 10,097 ms。不限流 150 RPS 短测仍有明显积压，120 RPS 持续 195 秒通过。最终隔离库共 236,328 笔订单与账本对齐，Redis/MySQL 奖品库存一致。原始证据、命令、对照边界与待部署事项见 [实测报告](archive/reports/single-db-load-test.md)。
 
 
 ## 2026-11-12 · 复现并优化实时 Outbox 退化
@@ -82,13 +82,13 @@
 - 复用项目隔离压测栈，核对旧分片、中间单库、初版与最终 Outbox 历史数据。未改版 150 RPS 在零换页下复现末段积压，原检查的积压增长和排空两项失败。保留真实 MySQL 执行计划、逐轮 SQL Digest、锁等待及宿主与容器资源样本。
 - 修改 OutboxDispatcher、StockSettlementListener、订单仓储和 DrawOrder Mapper。首发代数由已有订单 INSERT 和库存完成 CAS 持久化，扫描候选继续领取，迟到回调沿用代数与终态保护。覆盖并发补偿、到期前资格、重复消费与提交后实时发送。
 - 150 RPS 301 秒两次同负载测量中，首发领取由 92,228 次减至 0，库存 P99 上界由 18,894 降至 937 ms，停压排空由 15.28 降至 0.29 秒，优化版通过全部原门槛。另验证 40 RPS、120 RPS 195 秒和默认限流的 350 RPS 突发。
-- Java 8 53 项默认测试通过，80 项真实中间件与 SQL 集成通过。首轮合集成的归属用例因 V4 创建同名库失败，使用独立空实例复跑通过。第一次进程演练恢复成功但脚本等待已退出的子进程超时，改由启动它的父进程回收后在新活动复演通过，约 2.15 秒达到终态并重放原订单。原始结果、审计与可比性见 [实测报告](single-db-load-test.md)。
+- Java 8 53 项默认测试通过，80 项真实中间件与 SQL 集成通过。首轮合集成的归属用例因 V4 创建同名库失败，使用独立空实例复跑通过。第一次进程演练恢复成功但脚本等待已退出的子进程超时，改由启动它的父进程回收后在新活动复演通过，约 2.15 秒达到终态并重放原订单。原始结果、审计与可比性见 [实测报告](archive/reports/single-db-load-test.md)。
 
 ## 2026-11-13 · 从独立抽奖配置切到活动奖池
 
 - 在独立工作树重构活动、抽样、库存和订单模型；七表由 `lottery-schema.sql` 创建，`V8__activity_prize.py` 停写审计后复制，`copy_v8_stock.py` 核对并复制旧实时余额。V5/V6 历史迁移工具固定使用旧版 Schema 与种子。
 - Java 8 默认测试通过 53 项；真实 MySQL SQL 专项 34 项、HTTP E2E 28 项、Redis 10 项、Kafka 9 项通过。后段复跑 Kafka 启动探针超时，通过对齐 Compose 健康检查窗口后定向复跑通过。旧消息携带碰撞策略号的真实 Kafka 回归、独立库存/概率、回滚回补、缺键、BLOCKED、丢失响应和原请求恢复已验证。V8 fixture 比对新建/升级七表，验证共享池、重复奖品、待对账订单阻断；迁移后 HTTP 保留历史回放、未完成参与和独立库存。TX2 提交后终止应用，重启后 Outbox 自动补发。
-- JMeter 40/80/120/150 RPS 前后对照的每轮业务对账通过。两版 120/150 RPS 未过持续门槛；V8 150 RPS 的入口 P99 下降，但停压库存待结算 8,523 → 13,037，库存 P95 上界 74.9 → 93.8 s。默认准入 350 RPS 突发下约 100 RPS 实际抽奖、2.54 s 排空。测量换页、SQL、连接池、热行、Kafka 和限制详见 [V8 实测](activity-prize-pool.md#2026-11-13-实测)。现有业务库未迁移。
+- JMeter 40/80/120/150 RPS 前后对照的每轮业务对账通过。两版 120/150 RPS 未过持续门槛；V8 150 RPS 的入口 P99 下降，但停压库存待结算 8,523 → 13,037，库存 P95 上界 74.9 → 93.8 s。默认准入 350 RPS 突发下约 100 RPS 实际抽奖、2.54 s 排空。测量换页、SQL、连接池、热行、Kafka 和限制详见 [V8 实测](archive/migrations/activity-prize-pool.md#2026-11-13-实测)。现有业务库未迁移。
 - 低换页 150 RPS 短测复核同样对账通过，库存 P95 上界 29.11 → 33.30 秒，排空 15.89 → 20.32 秒。按正确 schema 补采 COMMIT 和库存 UPDATE 摘要；仍未通过性能无退化验收。交付独立分支供复核，未合入主分支。
 
 ## 2026-11-14 · V8 订单回写合批与持续容量复核
@@ -108,7 +108,7 @@
 
 - RocketMqProducer 先发送库存 Half Message，再由 OrderRepository 在 TX2 锁参与、登记 Redis Lua 预扣并写订单。回查看订单、截止时间和参与锁。移除 Kafka 运行时依赖、库存应用首发、发送回写和代数；保留库存到期核对、发奖义务、BLOCKED 和账本/CAS。
 - Java 8 clean package、45 项默认单测、56 项真实集成通过。首次进程演练发现生产者启动未向 Broker 注册，修复后真实 SIGKILL 两处复演。提交前持锁回查 Unknown，重启约 1.97 秒回滚并回补；提交后重启约 1.83 秒回查 Commit 并完成原订单。
-- JMeter 40/80/120/150 RPS 持续窗口分别为 190/190/190/300 秒，全部通过原门槛，96,539 单逐笔对账。150 RPS 实际 149.83/s、HTTP P99 538 ms、库存和发奖 P95 上界 907/926 ms、4.50 秒排空。旧库、其他工作区和 Kafka 历史结果保留。对照边界与证据见 [重构报告](rocketmq-transactional-report.md)。
+- JMeter 40/80/120/150 RPS 持续窗口分别为 190/190/190/300 秒，全部通过原门槛，96,539 单逐笔对账。150 RPS 实际 149.83/s、HTTP P99 538 ms、库存和发奖 P95 上界 907/926 ms、4.50 秒排空。旧库、其他工作区和 Kafka 历史结果保留。对照边界与证据见 [重构报告](archive/reports/rocketmq-transactional-report.md)。
 
 ## 2026-11-15 · 演示账户、抽奖次数与活动奖品
 
@@ -130,4 +130,13 @@
 - `FinalBusinessE2eManualIT` 改为默认八桶，停止消费者后制造 BLOCKED，真实消息恢复后核对只扣一次额度、一个参与和订单、一条账本、Redis/MySQL 都剩 9，以及模拟发奖终态。新增 `mq-e2e/verify.sh`；测试 Broker 改用隔离端口 19911。
 - `OrderRepository` 与 `RedisStockReservations` 实测复现并修复预扣扫描饥饿。失败项延后一分钟，原参与仍可立即核对，已清理成员不复活。库存完成 CAS 要求匹配的已提交账本，并原子登记发奖义务；验证 TX3 已提交、CAS 失败后的 Broker 重放。
 - 活动不存在返回 D010 且无抽奖状态写入；只读查询复用活动仓储，默认门禁检查 Web 不直接引用 DAO/PO 和现行规范链接。删除无调用的更新空实现和已被生产链路覆盖的手写库存测试。
-- 实际通过：Java 8 `mvn clean package` 55 项、隔离中间件 44 项、SQL 专项 31 项；三项快速回归含在 44 项内。首轮整套因 Broker 重启的长轮询跨测试残留超时，保留原阈值并修好测试隔离后通过。命令和边界见[验证记录](validation/engineering-quality-20261115.md)。
+- 实际通过：Java 8 `mvn clean package` 55 项、隔离中间件 44 项、SQL 专项 31 项；三项快速回归含在 44 项内。首轮整套因 Broker 重启的长轮询跨测试残留超时，保留原阈值并修好测试隔离后通过。命令和边界见 [验证记录](archive/validation/engineering-quality-20261115.md)。
+
+## 2026-12-01 · 重构项目文档、迁移技术规范并彻底移除 Trellis
+
+- 重写 `AGENTS.md`，对齐根因优先、避免过度设计、工程约束与自解释代码注释四项开发原则，移除与自解释原则冲突的逐行注释要求及 Trellis 流程引导。
+- 将原 `.trellis/spec/` 下的现行技术契约去芜存菁并迁至 `docs/specs/`（共 11 篇扁平规范，含 `index.md`），彻底删除 `.trellis/` 目录与三个 `trellis-*` 技能，同步精简 `.agents/skills/project-memory/SKILL.md`。
+- 重组 `docs/` 目录：新增 `docs/README.md` 与 `docs/archive/README.md`，将 18 篇历史迁移、故障评估、旧架构审计与压测报告及 `validation/` 归档至 `docs/archive/`；删除停留在 2026-11-01 的旧图解 `docs/visual-guide/`；同步 `docs/interview-architecture.md` 至 V9 主线（RocketMQ 事务消息 + 八桶库存），将 `stock-bucket-rollout-20261115.md` 规范命名为 `docs/stock-bucket-rollout.md`。
+- 精简 `docs/PROJECT_STATUS.md` 为当前主线快照，清理个人本机运维记录；新增 `doc/README.md` 标明压测脚手架与历史 SQL 边界，删除残留的 `D:/`、`lottery-interfaces/D:/`、`jmeter.log`、空 `.codex/skills/` 与本地缓存目录。
+- 升级 `ActiveSpecLinksTest.java` 校验 `docs/specs/`、顶层 `docs/*.md`、`README.md`、`AGENTS.md`、`doc/README.md` 与 `docs/archive/README.md` 的全部本地链接。
+- 实际验证：Corretto Java 8 (`1.8.0_482`) 执行 `mvn clean test` 通过 55/55 项（含 `ActiveSpecLinksTest` 与 `WebPersistenceBoundaryTest`），0 失败/错误/跳过；`git diff --check` 通过。本轮仅改动文档、Agent 配置与链接门禁测试，未改业务源码与 SQL，未重跑外部中间件集成测试。

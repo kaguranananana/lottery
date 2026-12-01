@@ -104,7 +104,7 @@ flowchart TD
 - **失败可以追踪并恢复**：重复消费不会重复扣库存；库存差异可进入 `BLOCKED`，超时订单和发奖义务由定时核对兜底，但部分异常仍需人工对账。
 - **不为了并发而过度拆分**：业务表位于单个 MySQL 数据库；新建奖品默认使用 8 个库存桶分散行锁竞争，同时保留旧单行模式兼容。
 
-详细的状态流转、事务时序与组件选择见[系统设计](docs/architecture.md)、[RocketMQ 事务协议](docs/rocketmq-transactional-report.md)和[库存分桶方案](docs/stock-bucket-closure-evidence-20261115.md)。
+详细的状态流转、事务时序与组件选择见[系统设计](docs/architecture.md)、[RocketMQ 事务协议](docs/archive/reports/rocketmq-transactional-report.md)和[库存分桶方案](docs/archive/reports/stock-bucket-closure-evidence-20261115.md)。
 
 ## 性能与验证
 
@@ -118,8 +118,8 @@ flowchart TD
 
 报告及复现步骤：
 
-- [RocketMQ 事务与故障验证报告](docs/rocketmq-transactional-report.md)：含消息回查、重启恢复、四档 JMeter 负载和测试条件。
-- [库存分桶对照实验](docs/stock-bucket-closure-evidence-20261115.md)：含行锁证据、失败场次和结论边界。
+- [RocketMQ 事务与故障验证报告](docs/archive/reports/rocketmq-transactional-report.md)：含消息回查、重启恢复、四档 JMeter 负载和测试条件。
+- [库存分桶对照实验](docs/archive/reports/stock-bucket-closure-evidence-20261115.md)：含行锁证据、失败场次和结论边界。
 - [性能测试与复现](doc/performance/README.md)：含测试环境、脚本、指标采集和历史 Kafka 实验。
 - [SQL 优化报告](doc/performance/optimization-report.md)：含具体查询与执行计划对照。
 
@@ -135,19 +135,19 @@ mvn clean test
 bash lottery-interfaces/src/test/resources/mq-e2e/verify.sh
 ```
 
-部分 `*ManualIT` 用例会修改测试数据库或停启 Broker，只能在专用隔离环境运行。测试范围与操作约束见[质量指南](.trellis/spec/backend/quality-guidelines.md)。
+部分 `*ManualIT` 用例会修改测试数据库或停启 Broker，只能在专用隔离环境运行。测试范围与操作约束见[测试与质量门禁](docs/specs/testing-and-quality.md)。
 
 ## 技术文档
 
 | 主题 | 文档 |
 | --- | --- |
+| 文档总导航与现行规范 | [文档导航](docs/README.md) · [技术规范索引](docs/specs/index.md) |
 | 本地演示与测试账户 | [幸运转盘演示指南](docs/web-demo.md) |
-| 整体模块与业务链路 | [系统架构](docs/architecture.md) |
-| 事务消息、结算与故障回查 | [RocketMQ 事务协议](docs/rocketmq-transactional-report.md) |
-| 幂等键与重复请求恢复 | [请求幂等设计](docs/draw-request-idempotency.md) |
-| 库存分桶、验证与回退 | [分桶实验](docs/stock-bucket-closure-evidence-20261115.md) · [运维说明](docs/stock-bucket-rollout-20261115.md) |
+| 整体模块与业务链路 | [系统架构](docs/architecture.md) · [面试叙事](docs/interview-architecture.md) |
+| HTTP 接口与请求幂等恢复 | [HTTP 契约](docs/specs/http-contract.md) · [应用与消息](docs/specs/application-and-mq.md) |
+| 库存分桶、验证与回退 | [运维说明](docs/stock-bucket-rollout.md) · [分桶实验](docs/archive/reports/stock-bucket-closure-evidence-20261115.md) |
 | 新库初始化 | [完整 SQL Schema](docs/sql/lottery-schema.sql) · [演示种子数据](docs/sql/lottery-demo-seed.sql) |
-| 测试与历史优化数据 | [压测与复现](doc/performance/README.md) |
+| 历史重构与压测归档 | [历史归档索引](docs/archive/README.md) · [压测与复现](doc/performance/README.md) |
 
 ## 当前边界
 
