@@ -74,7 +74,7 @@
 - 移除分库分表路由与 XXL-JOB。新增 V6 旁路合库和 V7 Outbox 迁移。抽奖边界验证 Servlet Principal，经 Semaphore 和 Redis Lua 准入后进入原事务链路。活动补偿使用到期时间索引，库存与发奖补偿使用独立重试索引。
 - TX2 提交后用有界工作池投递。补偿按重试时间有界扫描，回调按代数更新，TX3 账本与状态原子提交。修复 Redis 固定值处理标记导致的所有权竞争及模拟发奖状态分步写入。保留 BLOCKED 数据用于人工对账。
 - 真实 MySQL 验证迁移冲突回滚和 V7 保留 159,917 笔隔离历史订单。Java 8 默认 52 项、独立中间件全量 77 项、补充定向 32 项及最终定向 41 项全部通过。故障演练中进程在提交后发送前被终止，Spring 原生补偿在重启就绪后约 2.66 秒完成库存、发奖和事件状态，复用原订单，账本一条。
-- 最终 JMeter 测试覆盖正常、升压、350 突发、单用户、慢 SQL、限流开关及异步排空。初版 350 突发复现补偿占用实时投递配额，限制补偿许可至四分之一并将工作线程从 4 调至 6。复测库存 P99 上界为 498 ms，原为 10,097 ms。不限流 150 RPS 短测仍有明显积压，120 RPS 持续 195 秒通过。最终隔离库共 236,328 笔订单与账本对齐，Redis/MySQL 奖品库存一致。原始证据、命令、对照边界与待部署事项见 [实测报告](archive/reports/single-db-load-test.md)。
+- 最终 JMeter 测试覆盖正常、升压、350 突发、单用户、慢 SQL、限流开关及异步排空。初版 350 突发复现补偿占用实时投递配额，限制补偿许可至四分之一并将工作线程从 4 调至 6。复测库存 P99 上界为 498 ms，原为 10,097 ms。不限流 150 RPS 短测仍有明显积压，120 RPS 持续 195 秒通过。最终隔离库共 236,328 笔订单与账本对齐，Redis/MySQL 奖品库存一致。原始证据、命令、对照边界与待部署事项见历史 `single-db-load-test.md`（已于 2026-12-07 清理）。
 
 
 ## 2026-11-12 · 复现并优化实时 Outbox 退化
@@ -82,20 +82,20 @@
 - 复用项目隔离压测栈，核对旧分片、中间单库、初版与最终 Outbox 历史数据。未改版 150 RPS 在零换页下复现末段积压，原检查的积压增长和排空两项失败。保留真实 MySQL 执行计划、逐轮 SQL Digest、锁等待及宿主与容器资源样本。
 - 修改 OutboxDispatcher、StockSettlementListener、订单仓储和 DrawOrder Mapper。首发代数由已有订单 INSERT 和库存完成 CAS 持久化，扫描候选继续领取，迟到回调沿用代数与终态保护。覆盖并发补偿、到期前资格、重复消费与提交后实时发送。
 - 150 RPS 301 秒两次同负载测量中，首发领取由 92,228 次减至 0，库存 P99 上界由 18,894 降至 937 ms，停压排空由 15.28 降至 0.29 秒，优化版通过全部原门槛。另验证 40 RPS、120 RPS 195 秒和默认限流的 350 RPS 突发。
-- Java 8 53 项默认测试通过，80 项真实中间件与 SQL 集成通过。首轮合集成的归属用例因 V4 创建同名库失败，使用独立空实例复跑通过。第一次进程演练恢复成功但脚本等待已退出的子进程超时，改由启动它的父进程回收后在新活动复演通过，约 2.15 秒达到终态并重放原订单。原始结果、审计与可比性见 [实测报告](archive/reports/single-db-load-test.md)。
+- Java 8 53 项默认测试通过，80 项真实中间件与 SQL 集成通过。首轮合集成的归属用例因 V4 创建同名库失败，使用独立空实例复跑通过。第一次进程演练恢复成功但脚本等待已退出的子进程超时，改由启动它的父进程回收后在新活动复演通过，约 2.15 秒达到终态并重放原订单。原始结果、审计与可比性见历史 `single-db-load-test.md`（已于 2026-12-07 清理）。
 
 ## 2026-11-13 · 从独立抽奖配置切到活动奖池
 
 - 在独立工作树重构活动、抽样、库存和订单模型；七表由 `lottery-schema.sql` 创建，`V8__activity_prize.py` 停写审计后复制，`copy_v8_stock.py` 核对并复制旧实时余额。V5/V6 历史迁移工具固定使用旧版 Schema 与种子。
 - Java 8 默认测试通过 53 项；真实 MySQL SQL 专项 34 项、HTTP E2E 28 项、Redis 10 项、Kafka 9 项通过。后段复跑 Kafka 启动探针超时，通过对齐 Compose 健康检查窗口后定向复跑通过。旧消息携带碰撞策略号的真实 Kafka 回归、独立库存/概率、回滚回补、缺键、BLOCKED、丢失响应和原请求恢复已验证。V8 fixture 比对新建/升级七表，验证共享池、重复奖品、待对账订单阻断；迁移后 HTTP 保留历史回放、未完成参与和独立库存。TX2 提交后终止应用，重启后 Outbox 自动补发。
-- JMeter 40/80/120/150 RPS 前后对照的每轮业务对账通过。两版 120/150 RPS 未过持续门槛；V8 150 RPS 的入口 P99 下降，但停压库存待结算 8,523 → 13,037，库存 P95 上界 74.9 → 93.8 s。默认准入 350 RPS 突发下约 100 RPS 实际抽奖、2.54 s 排空。测量换页、SQL、连接池、热行、Kafka 和限制详见 [V8 实测](archive/migrations/activity-prize-pool.md#2026-11-13-实测)。现有业务库未迁移。
+- JMeter 40/80/120/150 RPS 前后对照的每轮业务对账通过。两版 120/150 RPS 未过持续门槛；V8 150 RPS 的入口 P99 下降，但停压库存待结算 8,523 → 13,037，库存 P95 上界 74.9 → 93.8 s。默认准入 350 RPS 突发下约 100 RPS 实际抽奖、2.54 s 排空。测量换页、SQL、连接池、热行、Kafka 和限制见历史 `activity-prize-pool.md`（已于 2026-12-07 清理）。现有业务库未迁移。
 - 低换页 150 RPS 短测复核同样对账通过，库存 P95 上界 29.11 → 33.30 秒，排空 15.89 → 20.32 秒。按正确 schema 补采 COMMIT 和库存 UPDATE 摘要；仍未通过性能无退化验收。交付独立分支供复核，未合入主分支。
 
 ## 2026-11-14 · V8 订单回写合批与持续容量复核
 
 - 从实际 SQL 影响行数验证早到回调的 SENT 与消费超时作用。双路径合批约减少 18%～26% 回写 SQL，发奖回写与发奖 CAS 出现双向锁等待，220 RPS 两轮失稳。仅合批库存成功回写的两轮都超过窗口积压增长门槛，两个业务方案均恢复或仅保留实验补丁。未改 MySQL 持久化。
 - Java 8 原版构建 53 项、真实 MySQL/Redis/Kafka 回归 40 项通过。两个合批实验各 54 项默认测试通过，双路径另有 42 项 E2E 和 1 项并发补测通过。保留发送确认先到、回调丢失、库存提交后 CAS 异常重放用例。提交后 SIGKILL 重启约 1.58 秒补齐终态，提交前孤立 Redis 预扣在隔离活动复现并人工对账。
-- 22 轮 980,640 单全部最终对账。后段 150 RPS 约 190 秒重复通过，175 RPS 有一轮排空超时，200 RPS 的两轮 300 秒测试均失败，220 RPS 的四轮原版只有一轮通过。另保留 Kafka OOM 的 45,102 单失效轮并完成恢复审计。详见 [V8 回写实验](../doc/performance/v8-outbox-write-report.md)。
+- 22 轮 980,640 单全部最终对账。后段 150 RPS 约 190 秒重复通过，175 RPS 有一轮排空超时，200 RPS 的两轮 300 秒测试均失败，220 RPS 的四轮原版只有一轮通过。另保留 Kafka OOM 的 45,102 单失效轮并完成恢复审计。详见历史 `v8-outbox-write-report.md`（已于 2026-12-07 清理）。
 
 ## 2026-11-14 · 合并 V8 精简架构并连接 DBX
 
@@ -140,3 +140,14 @@
 - 精简 `docs/PROJECT_STATUS.md` 为当前主线快照，清理个人本机运维记录；新增 `doc/README.md` 标明压测脚手架与历史 SQL 边界，删除残留的 `D:/`、`lottery-interfaces/D:/`、`jmeter.log`、空 `.codex/skills/` 与本地缓存目录。
 - 升级 `ActiveSpecLinksTest.java` 校验 `docs/specs/`、顶层 `docs/*.md`、`README.md`、`AGENTS.md`、`doc/README.md` 与 `docs/archive/README.md` 的全部本地链接。
 - 实际验证：Corretto Java 8 (`1.8.0_482`) 执行 `mvn clean test` 通过 55/55 项（含 `ActiveSpecLinksTest` 与 `WebPersistenceBoundaryTest`），0 失败/错误/跳过；`git diff --check` 通过。本轮仅改动文档、Agent 配置与链接门禁测试，未改业务源码与 SQL，未重跑外部中间件集成测试。
+
+## 2026-12-07 · 清理无实际价值的历史产物、废弃脚本与死代码
+
+- 按用户确认的范围清理仓库历史包袱：
+  - 清理本地未追踪大体积产物与系统垃圾（约 2.8 GB）：`doc/performance/results/` 原始压测日志与压缩包、`doc/performance/raw-results-*.zip`、`doc/performance/.classes/`、`.classpath`、`.DS_Store`。
+  - 删除 Git 追踪的 853 个 2026-10 早期分库/Kafka 压测结果文件与一次性实验脚本/旧报告（`doc/performance/results/`、`compose.yml`、`make_plan.py`、`v8_outbox_*`、`optimization-report.md`、`report.md`、`stability.md`、`ab_repeat.sh` 等）；保留 V9 演示与压测依赖的 `environment.py`、`compose-rocketmq.yml`、`build.sh`、`start.sh`、`stop.py`、`run.py`、`analyze.py`、`diagnostics.py`、`check_stability.py`、`semantics.py`、`preflight.py`、`mysql_diagnosis.py`、`rocketmq_process_crash.py`、`verify_stock_migration.py` 与 `PerfHarness`。
+  - 删除早期分库分表 `doc/sql/`、`doc/jmeter/`、`ActivitySchemaMigrationManualIT.java` 以及 `docs/sql/` 下 V2～V8 历史迁移与旧版 Schema（共 15 个文件），`docs/sql/` 仅保留 V9 主线必需的 `lottery-schema.sql`、`lottery-demo-seed.sql`、`V9__stock_buckets.sql`。
+  - 删除 `docs/archive/` 中早于 V9 的迁移记录、旧审计/Kafka 报告与旧验证快照（共 20 个文件）；保留 `README.md` 引用的 V9 RocketMQ 事务消息与八桶库存实验报告及对应验证汇总（`rocketmq-*.md`、`stock-bucket-*.md`、`engineering-quality-20261115.md`、`validation/rocketmq-20261114/`）。
+  - 删除 3 个零引用 Java 死代码类：`RuleQuantificationCrowdResult.java`、`GoodsReq.java`、`DistributionRes.java`。
+- 同步更新 `README.md`、`doc/README.md`、`doc/performance/README.md`、`docs/README.md`、`docs/archive/README.md`、`docs/architecture.md`、`docs/interview-architecture.md`、`docs/specs/index.md`、`docs/archive/reports/rocketmq-transactional-report.md`、`docs/archive/validation/engineering-quality-20261115.md` 与 `docs/PROJECT_STATUS.md`，修正全部相对链接。
+- 实际验证：Corretto Java 8（`1.8.0_482`）执行 `mvn clean test` 通过 55/55 项（含 `ActiveSpecLinksTest` 与 `WebPersistenceBoundaryTest`），0 失败/错误/跳过；全仓 Markdown 本地链接扫描 0 断链；`git diff --check` 通过。本轮删除仅涉及历史归档、脚本与零引用死代码，未改动任何在用生产链路，未重跑外部中间件集成测试。

@@ -17,7 +17,7 @@
 
 ## 故障验收
 
-Java 8 打包通过 45 项默认单测及 56 项独立集成测试，均无失败或跳过。真实 HTTP 套件 30 项，另外覆盖请求归属、SQL CAS、补偿索引、Redis 预扣和准入。故障脚本执行两次 SIGKILL。 [测试汇总](validation/rocketmq-20261114/verification.json) · [进程退出记录](validation/rocketmq-20261114/process-crash.jsonl)
+Java 8 打包通过 45 项默认单测及 56 项独立集成测试，均无失败或跳过。真实 HTTP 套件 30 项，另外覆盖请求归属、SQL CAS、补偿索引、Redis 预扣和准入。故障脚本执行两次 SIGKILL。 [测试汇总](../validation/rocketmq-20261114/verification.json) · [进程退出记录](../validation/rocketmq-20261114/process-crash.jsonl)
 
 | 场景 | 实测观察 |
 |---|---|
@@ -47,13 +47,13 @@ mvn -pl lottery-interfaces -am -Dtest=FinalBusinessE2eManualIT,RedisStockFailure
 python3 doc/performance/rocketmq_process_crash.py /tmp/lottery-crash-new 810013 810014
 ```
 
-JMeter 启动、参数和对账步骤见 [压测指南](../doc/performance/README.md)。
+JMeter 启动、参数和对账步骤见 [压测指南](../../../doc/performance/README.md)。
 
 ## 压测口径
 
 Apple M4 本机运行 JMeter 5.6.3 和 JDK 17 压测启动器。Redis 7.2.16、MySQL 8.0.46 和 RocketMQ 5.3.4 使用 Docker。MySQL 2 CPU / 2 GiB，事务日志和 Binlog 刷盘参数为 1/1，组提交延迟为 0。Broker 为原生 ARM64 单实例、2 CPU / 1 GiB、同步刷盘。每档使用 65,000 个预置用户、五种等概率奖品、100% 中奖、72 线程、15 秒预热。仅容量测量通过已有开关关闭准入。80 RPS 轮后段与隔离故障复测重叠，120 RPS 轮开头仍有短时重叠。应用构建验证使用 Java 8。
 
-Kafka 的较早 V8 对照使用相同的 JMeter 大版本、线程数、奖池结构、用户数、MySQL 版本与 CPU/内存限制。它在 40/80 RPS 使用短窗口，120/150 使用较长窗口并出现积压。后续 Kafka V8 两轮 150 RPS 另有稳定通过记录，库存 P95 上界为 59/893 ms，排空 1.18/8.83 秒。两代 Broker 的刷盘、指令架构、位点提交和宿主背景负载不同。两组实验能比较各自已观察到的延迟和稳定性范围，无法将差异单独归因到 Broker。 [早期 V8 对照](activity-prize-pool.md#2026-11-13-实测) · [后续 V8 回写实验](../doc/performance/v8-outbox-write-report.md)
+Kafka 的较早 V8 对照使用相同的 JMeter 大版本、线程数、奖池结构、用户数、MySQL 版本与 CPU/内存限制。它在 40/80 RPS 使用短窗口，120/150 使用较长窗口并出现积压。后续 Kafka V8 两轮 150 RPS 另有稳定通过记录，库存 P95 上界为 59/893 ms，排空 1.18/8.83 秒。两代 Broker 的刷盘、指令架构、位点提交和宿主背景负载不同。两组实验能比较各自已观察到的延迟和稳定性范围，无法将差异单独归因到 Broker（原 V8 Kafka 实验记录已随历史清理移除，相关上下文保留于 Git 历史）。
 
 库存和发奖延迟采用订单 INSERT 时间到实际完成时间作为上界。Broker Lag 由实际队列尾部减去 Broker 保存的消费位点，包含已经处理但位点尚未持久化的消息。排空同时要求业务无待完成订单且两个消费组 Lag 归零，因此包含位点提交周期与两秒采样粒度。
 
@@ -66,9 +66,9 @@ Kafka 的较早 V8 对照使用相同的 JMeter 大版本、线程数、奖池�
 | 120 | 190 | 119.99 | 196/417 | 550/812 | 572/838 | 123/11 | 4.49 | 通过 |
 | 150 | 300 | 149.83 | 338/538 | 907/1,163 | 926/1,182 | 180/12 | 4.50 | 通过 |
 
-四档合计 96,539 笔订单，HTTP 和系统错误均为零。逐笔匹配参与、订单、额度、结算账本和奖品余额。最终 Redis/MySQL 库存一致，孤立预扣、BLOCKED、待结算、待发奖和两组 Lag 均为零。四轮宿主 Swap-in/out 增量为零。150 RPS 测量窗内库存和发奖分别完成 149.56 和 149.55 笔/秒，待发奖采样峰值 177 单，首尾平均增长 50.43 单。 [四档汇总](validation/rocketmq-20261114/load-summary.json) · [150 RPS 对账](validation/rocketmq-20261114/rate150/audit.json)
+四档合计 96,539 笔订单，HTTP 和系统错误均为零。逐笔匹配参与、订单、额度、结算账本和奖品余额。最终 Redis/MySQL 库存一致，孤立预扣、BLOCKED、待结算、待发奖和两组 Lag 均为零。四轮宿主 Swap-in/out 增量为零。150 RPS 测量窗内库存和发奖分别完成 149.56 和 149.55 笔/秒，待发奖采样峰值 177 单，首尾平均增长 50.43 单。 [四档汇总](../validation/rocketmq-20261114/load-summary.json) · [150 RPS 对账](../validation/rocketmq-20261114/rate150/audit.json)
 
-40/80/120/150 RPS 全轮 InnoDB 更新行分别为 41,290 / 82,075 / 123,185 / 236,145，恰为每单 5 行。典型路径对应扣额度、消费参与、扣库存、确认库存、确认发奖。SQL digest 中显式 COMMIT 调用约为每单 3 次，两个发送结果 UPDATE 已消失。Digest 在活动预置完成后采集，语句计数受 Performance Schema 汇总边界影响。全局插入计数会混入引擎和同实例辅助活动，逐表写入以业务对账和 SQL digest 为准。 [150 RPS SQL 写入证据](validation/rocketmq-20261114/rate150/write-counts.json)
+40/80/120/150 RPS 全轮 InnoDB 更新行分别为 41,290 / 82,075 / 123,185 / 236,145，恰为每单 5 行。典型路径对应扣额度、消费参与、扣库存、确认库存、确认发奖。SQL digest 中显式 COMMIT 调用约为每单 3 次，两个发送结果 UPDATE 已消失。Digest 在活动预置完成后采集，语句计数受 Performance Schema 汇总边界影响。全局插入计数会混入引擎和同实例辅助活动，逐表写入以业务对账和 SQL digest 为准。 [150 RPS SQL 写入证据](../validation/rocketmq-20261114/rate150/write-counts.json)
 
 较早 Kafka V8 的 120/150 RPS 库存 P95 上界为 21.99/93.85 秒，当时两个持续档位未过门槛。后续 Kafka V8 两轮 150 RPS 已稳定通过，在其中较快的一轮，库存 P95 和 HTTP P99 都低于本轮 RocketMQ。RocketMQ 单轮 150 RPS 持续 300 秒通过，HTTP P99 为 538 ms，库存 P95 上界 907 ms。本轮结果足以确认目标负载下收敛，尚未复跑同窗 Kafka 基线或更高档位。
 

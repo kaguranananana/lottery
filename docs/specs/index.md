@@ -17,4 +17,4 @@
 | [测试与质量门禁](./testing-and-quality.md) | Java 8 约定、单元/集成测试矩阵、Maven 与 `verify.sh` 命令 |
 | [性能压测契约](./performance-testing.md) | `doc/performance/` 隔离压测栈、指标口径、对账与稳定性断言 |
 
-历史重构、旧架构（分库分表 / Kafka / Outbox / XXL-Job）与过往压测报告统一归档在 [docs/archive/](../archive/README.md)，不作为当前实现规范。
+V9 阶段的 RocketMQ 事务消息与八桶库存实验报告及验证汇总保留在 [docs/archive/](../archive/README.md)，不作为接口契约来源。

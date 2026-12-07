@@ -1,6 +1,6 @@
 # Architecture Notes
 
-本文记录当前主线（V9：单库、活动独立奖池、RocketMQ 事务消息与八桶库存）的架构决策、组件职责与已知约束。详细契约见 [技术规范索引](./specs/index.md)；历史逐类审计见 [refactor-audit.md](./archive/reports/refactor-audit.md)。
+本文记录当前主线（V9：单库、活动独立奖池、RocketMQ 事务消息与八桶库存）的架构决策、组件职责与已知约束。详细契约见 [技术规范索引](./specs/index.md)。
 
 ---
 
@@ -32,7 +32,7 @@ MyBatis 与 `TransactionTemplate` 共用一个 Hikari 数据源，事务在对�
 
 ## 当前业务约束与事务主链路
 
-系统只限制每位用户的个人参与次数与当前活动的奖品库存。活动保存名称、时间、状态和个人次数；独立奖池通过 `activity_id` 关联活动。同一目录奖品可用于多个活动，概率和库存各自独立。运维与分桶升级见 [V9 库存分桶上线说明](./stock-bucket-rollout.md)；历史 V8 迁移见 [V8 活动奖池切换](./archive/migrations/activity-prize-pool.md)。
+系统只限制每位用户的个人参与次数与当前活动的奖品库存。活动保存名称、时间、状态和个人次数；独立奖池通过 `activity_id` 关联活动。同一目录奖品可用于多个活动，概率和库存各自独立。运维与分桶升级见 [V9 库存分桶上线说明](./stock-bucket-rollout.md)。
 
 ```mermaid
 flowchart TD

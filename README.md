@@ -114,16 +114,12 @@ flowchart TD
 | --- | --- | --- |
 | RocketMQ 事务版持续负载 | **150 RPS × 300 秒**，实际约 149.83 次抽奖/秒；HTTP P95/P99 为 338/538 ms | 2026-11-14 实验环境，单 Broker、模拟发奖；对应版本的全链路审计通过 |
 | 8 桶与单行库存对照 | 两轮交错对照中 MySQL 行锁等待次数分别下降 **86.61% / 86.07%** | 2026-11-15 的 300 RPS 定向实验；部分场次出现消息积压，**不代表长期稳定 300 RPS** |
-| 补偿查询索引优化 | 约 43 万历史订单的空扫描行数 **430,953 → 0**，Handler 平均耗时 **248.87 → 6.15 ms** | 早期专项 SQL 对照；不等于整体吞吐提升相同比例 |
 
 报告及复现步骤：
 
 - [RocketMQ 事务与故障验证报告](docs/archive/reports/rocketmq-transactional-report.md)：含消息回查、重启恢复、四档 JMeter 负载和测试条件。
 - [库存分桶对照实验](docs/archive/reports/stock-bucket-closure-evidence-20261115.md)：含行锁证据、失败场次和结论边界。
-- [性能测试与复现](doc/performance/README.md)：含测试环境、脚本、指标采集和历史 Kafka 实验。
-- [SQL 优化报告](doc/performance/optimization-report.md)：含具体查询与执行计划对照。
-
-历史 **Kafka / Outbox** 架构数据作为独立实验保留，不应被理解为当前 **RocketMQ** 实现的直接性能指标。
+- [性能测试与复现](doc/performance/README.md)：含测试环境、脚本与指标采集步骤。
 
 ### 测试
 
@@ -147,7 +143,7 @@ bash lottery-interfaces/src/test/resources/mq-e2e/verify.sh
 | HTTP 接口与请求幂等恢复 | [HTTP 契约](docs/specs/http-contract.md) · [应用与消息](docs/specs/application-and-mq.md) |
 | 库存分桶、验证与回退 | [运维说明](docs/stock-bucket-rollout.md) · [分桶实验](docs/archive/reports/stock-bucket-closure-evidence-20261115.md) |
 | 新库初始化 | [完整 SQL Schema](docs/sql/lottery-schema.sql) · [演示种子数据](docs/sql/lottery-demo-seed.sql) |
-| 历史重构与压测归档 | [历史归档索引](docs/archive/README.md) · [压测与复现](doc/performance/README.md) |
+| 实验证据与压测复现 | [V9 实验证据索引](docs/archive/README.md) · [压测与复现](doc/performance/README.md) |
 
 ## 当前边界
 

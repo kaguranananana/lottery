@@ -26,7 +26,7 @@ mvn -pl lottery-interfaces -am \
   -Dsurefire.failIfNoSpecifiedTests=false test
 ```
 
-SQL 专项使用专用空 MySQL 13319 和已加载当前 Schema 的专用 MySQL 13339。全链路端口和用例选择见[质量规范](../../.trellis/spec/backend/quality-guidelines.md)。默认构建同时检查 Web 依赖和现行规范的本地链接。
+SQL 专项使用专用空 MySQL 13319 和已加载当前 Schema 的专用 MySQL 13339。全链路端口和用例选择见[测试与质量门禁](../../specs/testing-and-quality.md)。默认构建同时检查 Web 依赖和现行规范的本地链接。
 
 | 检查 | 通过 | 失败 / 错误 / 跳过 |
 | --- | ---: | --- |
