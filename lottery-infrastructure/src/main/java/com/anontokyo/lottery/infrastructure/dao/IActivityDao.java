@@ -1,6 +1,5 @@
 package com.anontokyo.lottery.infrastructure.dao;
 
-import com.anontokyo.lottery.domain.activity.model.req.ActivityInfoLimitPageReq;
 import com.anontokyo.lottery.domain.activity.model.vo.AlterStateVO;
 import com.anontokyo.lottery.infrastructure.po.Activity;
 import org.apache.ibatis.annotations.Mapper;
@@ -28,10 +27,6 @@ public interface IActivityDao {
     int alterState(AlterStateVO alterStateVO);
 
     List<Activity> scanToDoActivityList(Long id);
-
-    Long queryActivityInfoCount(ActivityInfoLimitPageReq req);
-
-    List<Activity> queryActivityInfoList(ActivityInfoLimitPageReq req);
 
     /**
      * 查询运行中的活动列表（state=5 且在有效期内）

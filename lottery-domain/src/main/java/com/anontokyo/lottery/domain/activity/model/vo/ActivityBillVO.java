@@ -25,8 +25,6 @@ public class ActivityBillVO {
 
     /** 每人可参与次数 */
     private Integer takeCount;
-    /** 剩余可领取次数 */
-    private Integer userTakeLeftCount;
 
     public String getuId() {
         return uId;
@@ -76,14 +74,6 @@ public class ActivityBillVO {
         this.takeCount = takeCount;
     }
 
-    public Integer getUserTakeLeftCount() {
-        return userTakeLeftCount;
-    }
-
-    public void setUserTakeLeftCount(Integer userTakeLeftCount) {
-        this.userTakeLeftCount = userTakeLeftCount;
-    }
-
     @Override
     public String toString() {
         return "ActivityBillVO{" +
@@ -93,7 +83,6 @@ public class ActivityBillVO {
                 ", endDateTime=" + endDateTime +
                 ", state=" + state +
                 ", takeCount=" + takeCount +
-                ", userTakeLeftCount=" + userTakeLeftCount +
                 '}';
     }
 }

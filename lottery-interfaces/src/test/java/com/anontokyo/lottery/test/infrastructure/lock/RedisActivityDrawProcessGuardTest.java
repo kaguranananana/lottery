@@ -71,7 +71,6 @@ public class RedisActivityDrawProcessGuardTest {
 
         verify(redisUtil).deleteIfValueEquals(eq("lottery_draw_inflight_100001_u001"), eq("token-A"));
         verify(redisUtil, never()).delStringKey(anyString());
-        verify(redisUtil, never()).del(anyString(), anyString(), anyString());
     }
 
     @Test

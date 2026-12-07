@@ -1,8 +1,6 @@
 package com.anontokyo.lottery.domain.activity.repository;
 
 import com.anontokyo.lottery.common.Constants;
-import com.anontokyo.lottery.domain.activity.model.aggregates.ActivityInfoLimitPageRich;
-import com.anontokyo.lottery.domain.activity.model.req.ActivityInfoLimitPageReq;
 import com.anontokyo.lottery.domain.activity.model.req.PartakeReq;
 import com.anontokyo.lottery.domain.activity.model.vo.ActivityBillVO;
 import com.anontokyo.lottery.domain.activity.model.vo.ActivityVO;
@@ -40,8 +38,6 @@ public interface IActivityRepository {
      * @return 实际初始化的奖品 Key 数量
      */
     int warmupAwardStockForActivity(Long activityId);
-
-    ActivityInfoLimitPageRich queryActivityInfoLimitPage(ActivityInfoLimitPageReq req);
 
     List<ActivityVO> queryRunningActivityList();
 }

@@ -23,13 +23,6 @@ public interface IDrawOrderDao {
     void insert(DrawOrder drawOrderRow);
 
     /**
-     * 查询数据
-     * @param uId 用户ID
-     * @return 中奖订单
-     */
-    DrawOrder queryDrawOrderByUId(String uId);
-
-    /**
      * 按订单唯一ID查询用户领奖单。
      */
     DrawOrder queryDrawOrderByOrderId(DrawOrder drawOrderRow);

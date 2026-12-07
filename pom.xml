@@ -51,13 +51,6 @@
                 <version>8.0.29</version>
             </dependency>
 
-            <dependency>
-                <groupId>org.apache.commons</groupId>
-                <artifactId>commons-lang3</artifactId>
-                <version>3.8</version>
-            </dependency>
-
-
         </dependencies>
     </dependencyManagement>
 
@@ -71,9 +64,6 @@
                     <!-- *ManualIT 需要本机 MySQL/Redis/RocketMQ 环境，作为手工集成测试，不进入 mvn test 门禁 -->
                     <excludes>
                         <exclude>**/*ManualIT.java</exclude>
-                        <exclude>**/test/dao/*.java</exclude>
-                        <exclude>**/test/interfaces/*.java</exclude>
-                        <exclude>**/test/infrastructure/cache/*.java</exclude>
                     </excludes>
                 </configuration>
             </plugin>

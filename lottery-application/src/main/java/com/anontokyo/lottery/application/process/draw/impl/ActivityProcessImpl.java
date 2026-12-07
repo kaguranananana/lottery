@@ -22,7 +22,6 @@ import com.anontokyo.lottery.domain.draw.model.req.DrawReq;
 import com.anontokyo.lottery.domain.draw.model.res.DrawResult;
 import com.anontokyo.lottery.domain.draw.model.vo.DrawAwardInfo;
 import com.anontokyo.lottery.domain.draw.service.draw.IDrawExec;
-import org.apache.commons.lang3.StringUtils;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
@@ -62,7 +61,7 @@ public class ActivityProcessImpl implements IActivityDrawProcess {
     @Override
     public DrawProcessResult doDrawProcess(DrawProcessReq req) {
         // 应用调用也必须提供请求号，不能绕过 HTTP 校验创建无归属参与。
-        if (StringUtils.isBlank(req.getRequestId())) {
+        if (req.getRequestId() == null || req.getRequestId().trim().isEmpty()) {
             return new DrawProcessResult(Constants.ResponseCode.ILLEGAL_PARAMETER.getCode(),
                     Constants.ResponseCode.ILLEGAL_PARAMETER.getInfo());
         }

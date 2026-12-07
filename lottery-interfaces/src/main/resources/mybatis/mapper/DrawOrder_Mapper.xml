@@ -67,13 +67,6 @@
           AND stock_settlement_event_status=0
     </update>
 
-    <select id="queryDrawOrderByUId" parameterType="java.lang.String" resultMap="drawOrderRowMap">
-        SELECT id, u_id, activity_id, order_id, take_id,
-               fulfilled_at, award_fulfillment_status, award_id, award_type,
-               award_name, award_content, fulfillment_event_status, stock_settlement_event_status, create_time, update_time
-        FROM draw_order
-        WHERE u_id = #{uId}
-    </select>
     <select id="queryDrawOrderByOrderId"
             parameterType="com.anontokyo.lottery.infrastructure.po.DrawOrder"
             resultMap="drawOrderRowMap">

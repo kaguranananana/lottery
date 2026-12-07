@@ -54,33 +54,6 @@
         ORDER BY ID ASC
             LIMIT 10
     </select>
-    <select id="queryActivityInfoCount" parameterType="com.anontokyo.lottery.domain.activity.model.req.ActivityInfoLimitPageReq" resultType="java.lang.Long">
-        SELECT count(*) FROM activity
-        <trim prefix="where" prefixOverrides="AND | OR" suffixOverrides="and">
-            <if test="null != activityId">
-                AND activity_id = #{activityId}
-            </if>
-            <if test="null != activityName">
-                AND activity_name = #{activityName}
-            </if>
-        </trim>
-    </select>
-
-    <select id="queryActivityInfoList" parameterType="com.anontokyo.lottery.domain.activity.model.req.ActivityInfoLimitPageReq" resultMap="activityMap">
-        SELECT id, activity_id, activity_name, activity_desc, begin_date_time, end_date_time,
-        take_count, state, creator, create_time, update_time
-        FROM activity
-        <trim prefix="where" prefixOverrides="AND | OR" suffixOverrides="and">
-            <if test="null != activityId">
-                AND activity_id = #{activityId}
-            </if>
-            <if test="null != activityName">
-                AND activity_name = #{activityName}
-            </if>
-        </trim>
-        ORDER BY id DESC
-        LIMIT #{pageBegin}, #{pageEnd}
-    </select>
 
     <select id="queryRunningActivityList" resultMap="activityMap">
         SELECT activity_id, activity_name, activity_desc, begin_date_time, end_date_time, state

@@ -12,50 +12,11 @@ import org.springframework.stereotype.Component;
 @ConfigurationProperties(prefix = "lottery.cache")
 public class CacheConfigProperties {
 
-    /**
-     * Redis TTL for no-consumed user take order cache.
-     */
-    private long noConsumedOrderRedisTtlSeconds = 1800L;
-
-    /**
-     * Redis TTL for invoice MQ processing lock.
-     */
-    private long invoiceMqProcessingRedisTtlSeconds = 300L;
-
-    /**
-     * Redis TTL for outbox dispatch marker.
-     */
-    private long stockMqDispatchRedisTtlSeconds = 60L;
-
     /** 活动奖池快照：高频读、低变更，唯一使用两级缓存的实体 */
-    private TwoLayerConfig activityPrizeSnapshot = new TwoLayerConfig(60L, 600L, 120L, 60L, 10000L);
+    private TwoLayerConfig activityPrizeSnapshot = new TwoLayerConfig(60L, 10000L, 600L, 120L, 60L);
 
     /** 活动配置：仅 Redis 单级 */
     private SingleLayerConfig activity = new SingleLayerConfig(300L, 60L, 30L);
-
-    public long getNoConsumedOrderRedisTtlSeconds() {
-        return noConsumedOrderRedisTtlSeconds;
-    }
-
-    public void setNoConsumedOrderRedisTtlSeconds(long noConsumedOrderRedisTtlSeconds) {
-        this.noConsumedOrderRedisTtlSeconds = noConsumedOrderRedisTtlSeconds;
-    }
-
-    public long getInvoiceMqProcessingRedisTtlSeconds() {
-        return invoiceMqProcessingRedisTtlSeconds;
-    }
-
-    public void setInvoiceMqProcessingRedisTtlSeconds(long invoiceMqProcessingRedisTtlSeconds) {
-        this.invoiceMqProcessingRedisTtlSeconds = invoiceMqProcessingRedisTtlSeconds;
-    }
-
-    public long getStockMqDispatchRedisTtlSeconds() {
-        return stockMqDispatchRedisTtlSeconds;
-    }
-
-    public void setStockMqDispatchRedisTtlSeconds(long stockMqDispatchRedisTtlSeconds) {
-        this.stockMqDispatchRedisTtlSeconds = stockMqDispatchRedisTtlSeconds;
-    }
 
     public TwoLayerConfig getActivityPrizeSnapshot() {
         return activityPrizeSnapshot;

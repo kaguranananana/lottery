@@ -2,9 +2,7 @@ package com.anontokyo.lottery.domain.activity.service.deploy.Impl;
 
 import com.anontokyo.lottery.common.Constants.ActivityState;
 import com.anontokyo.lottery.domain.activity.model.aggregates.ActivityConfigRich;
-import com.anontokyo.lottery.domain.activity.model.aggregates.ActivityInfoLimitPageRich;
 import com.anontokyo.lottery.domain.activity.model.req.ActivityConfigReq;
-import com.anontokyo.lottery.domain.activity.model.req.ActivityInfoLimitPageReq;
 import com.anontokyo.lottery.domain.activity.model.vo.ActivityVO;
 import com.anontokyo.lottery.domain.activity.model.vo.AwardVO;
 import com.anontokyo.lottery.domain.activity.model.vo.ActivityPrizeVO;
@@ -87,10 +85,5 @@ public class ActivityDeployImpl implements IActivityDeploy {
     @Override
     public List<ActivityVO> scanToDoActivityList(Long id) {
         return activityRepository.scanToDoActivityList(id);
-    }
-
-    @Override
-    public ActivityInfoLimitPageRich queryActivityInfoLimitPage(ActivityInfoLimitPageReq req) {
-        return activityRepository.queryActivityInfoLimitPage(req);
     }
 }

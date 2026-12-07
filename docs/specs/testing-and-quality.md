@@ -5,7 +5,7 @@
 - 编译目标为 Java 8，沿用 Spring Boot 2.3 与 `javax.*` API（不使用 `record`、`var` 或 Java 9+ 集合工厂）。
 - 局部沿用现有显式 getter/setter、`@Resource` 和 `@Service`/`@Repository`/`@Component`，不顺带引入 Lombok 或大规模注入改造。
 - 遵循 [AGENTS.md](../../AGENTS.md)：优先编写自解释代码，避免多余或逐行解释型注释；仅在非显然的事务边界、账本前置条件或补偿约束处写简短说明，并及时清理过时注释。
-- `lottery-common` 只放真实跨模块共享契约（[Result.java](../../lottery-common/src/main/java/com/anontokyo/lottery/common/Result.java)、[Constants.java](../../lottery-common/src/main/java/com/anontokyo/lottery/common/Constants.java)、[PageRequest.java](../../lottery-common/src/main/java/com/anontokyo/lottery/common/PageRequest.java)），不提升单域 DTO 或算法。
+- `lottery-common` 只放真实跨模块共享契约（[Result.java](../../lottery-common/src/main/java/com/anontokyo/lottery/common/Result.java)、[Constants.java](../../lottery-common/src/main/java/com/anontokyo/lottery/common/Constants.java)），不提升单域 DTO 或算法。
 
 ## 测试矩阵
 
@@ -22,7 +22,7 @@
 
 ## 验证命令
 
-根 [pom.xml](../../pom.xml) 的 Surefire 默认排除 `*ManualIT`、`test/dao`、`test/interfaces` 与 `test/infrastructure/cache`。
+根 [pom.xml](../../pom.xml) 的 Surefire 默认排除 `*ManualIT`。
 
 ```bash
 # 1. 默认单元测试与架构/规范链接门禁（无外部服务依赖）

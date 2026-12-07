@@ -151,3 +151,14 @@
   - 删除 3 个零引用 Java 死代码类：`RuleQuantificationCrowdResult.java`、`GoodsReq.java`、`DistributionRes.java`。
 - 同步更新 `README.md`、`doc/README.md`、`doc/performance/README.md`、`docs/README.md`、`docs/archive/README.md`、`docs/architecture.md`、`docs/interview-architecture.md`、`docs/specs/index.md`、`docs/archive/reports/rocketmq-transactional-report.md`、`docs/archive/validation/engineering-quality-20261115.md` 与 `docs/PROJECT_STATUS.md`，修正全部相对链接。
 - 实际验证：Corretto Java 8（`1.8.0_482`）执行 `mvn clean test` 通过 55/55 项（含 `ActiveSpecLinksTest` 与 `WebPersistenceBoundaryTest`），0 失败/错误/跳过；全仓 Markdown 本地链接扫描 0 断链；`git diff --check` 通过。本轮删除仅涉及历史归档、脚本与零引用死代码，未改动任何在用生产链路，未重跑外部中间件集成测试。
+
+## 2026-12-07 · Java 代码库与 Maven 依赖大瘦身
+
+- 删除 100% 零调用的“活动分页查询”完整链路（跨 4 模块）：删除 `IActivityDeployProcess`、`ActivityDeployProcessImpl`、`PageRequest`、`ActivityInfoLimitPageReq`、`ActivityInfoLimitPageRich`，移除 `IActivityDeploy`/`ActivityDeployImpl`/`IActivityRepository`/`ActivityRepository` 的 `queryActivityInfoLimitPage` 与 `IActivityDao`/`Activity_Mapper.xml` 的 `queryActivityInfoList`、`queryActivityInfoCount`。
+- 删除未使用的 `RedisConfig.java`（115 行，全仓统一走 Spring Boot 自动配置的 `StringRedisTemplate`），清理 `RedisUtil.java` 中未使用的 `redisTemplate` 字段及 `incr`/`decr`/`setNx`/`del(String...)` 死方法，并将 Lua 释放脚本提取为静态常量。
+- 清理 `CacheConfigProperties.java` 中 3 个零引用旧字段，顺手修复 `activityPrizeSnapshot` 默认构造参数 `localMaxSize`/`nullRedisExpireSeconds` 错位；删除 `application.yml` 中失效的 `no-consumed-order-redis-ttl-seconds` 与无 Jedis 依赖的 `spring.redis.jedis.pool.*`。
+- 删除零引用的 `ShippingAddress.java` 及 `AwardFulfillmentEvent.shippingAddress`/`extInfo`、`ActivityBillVO.userTakeLeftCount`；清理 `Constants.java` 中零引用的 `KEY_LOTTERY_USER_TAKE_NO_CONSUMED`、`DrawState.Cover`、`AwardState.WAIT`/`FAILURE`、`AwardFulfillmentStatus.FAIL`、枚举上的可变 setter 与过时注释。
+- 删除 8 个零断言早期教程手跑测试（`test/dao/` 3 个及 `SupportManualIT`、`ApiManualIT`、`ActivityDomainManualIT`、`ActivityProcessManualIT`、`DrawExecManualIT`）和仅被其调用的 `IDrawOrderDao.queryDrawOrderByUId` / 对应 Mapper SQL；精简根 `pom.xml` Surefire 排除列表。
+- 拍平 `ActivityPartakeSupport` → `BaseActivityPartake` → `ActivityPartakeImpl` 三层继承为单一 `ActivityPartakeImpl`（保留 `IActivityPartake` 接口与全部行为契约）；移除 3 个 `pom.xml` 中仅为单行判空引入的 `commons-lang3`，移除 `lottery-domain/pom.xml` 多余的 `spring-boot-starter-data-redis` 与 `jackson-databind`，并将 `hutool-all` 替换为轻量 `hutool-core`。
+- 同步更新 `docs/specs/project-context.md`、`docs/specs/domain-rules.md`、`docs/specs/testing-and-quality.md`。
+- 实际验证：Corretto Java 8（`1.8.0_482`）执行 `mvn clean package` 通过 55/55 默认单测（0 失败/错误/跳过，含所有 `*ManualIT` 测试编译与 `ActiveSpecLinksTest`）、`git diff --check` 通过。本轮不涉及数据库结构变更，未重跑外部中间件集成测试。

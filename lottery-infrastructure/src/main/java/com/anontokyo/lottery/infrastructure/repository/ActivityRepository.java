@@ -1,8 +1,6 @@
 package com.anontokyo.lottery.infrastructure.repository;
 
 import com.anontokyo.lottery.common.Constants;
-import com.anontokyo.lottery.domain.activity.model.aggregates.ActivityInfoLimitPageRich;
-import com.anontokyo.lottery.domain.activity.model.req.ActivityInfoLimitPageReq;
 import com.anontokyo.lottery.domain.activity.model.req.PartakeReq;
 import com.anontokyo.lottery.domain.activity.model.vo.*;
 import com.anontokyo.lottery.domain.activity.repository.IActivityRepository;
@@ -260,21 +258,6 @@ public class ActivityRepository implements IActivityRepository {
             logger.error("warmup stock key failed, key:{}", key, e);
             throw e;
         }
-    }
-
-    @Override
-    public ActivityInfoLimitPageRich queryActivityInfoLimitPage(ActivityInfoLimitPageReq req) {
-        Long count = activityDao.queryActivityInfoCount(req);
-        List<Activity> list = activityDao.queryActivityInfoList(req);
-
-        List<ActivityVO> activityVOList = new ArrayList<>();
-        for (Activity activity : list) {
-            ActivityVO activityVO = new ActivityVO();
-            BeanUtils.copyProperties(activity, activityVO);
-            activityVOList.add(activityVO);
-        }
-
-        return new ActivityInfoLimitPageRich(count, activityVOList);
     }
 
     @Override

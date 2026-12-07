@@ -8,19 +8,19 @@
 
 | 模块 | 所有权 | Maven 项目内依赖 |
 | --- | --- | --- |
-| lottery-common | `Result`、枚举、`RedisKey`、分页值对象 | 无 |
+| lottery-common | `Result`、枚举、`RedisKey` | 无 |
 | lottery-domain | 参与资格、概率模型、活动状态机、订单与发奖抽象、Repository 和 Guard 接口 | common |
 | lottery-application | 用例编排、RocketMQ 收发、Spring 定时任务 | domain |
 | lottery-infrastructure | Repository 实现、DAO/PO、本地事务、Redis 与缓存 | domain |
 | lottery-interfaces | 启动装配、HTTP Controller/DTO、静态网页、Mapper XML、全部测试 | application、domain、infrastructure |
 
-现状说明：领域模块仍使用 Spring 注解并包含 `RedisConfig`；`TransactionTemplate` 集中在 infrastructure，活动部署使用领域服务的声明式事务。
+现状说明：领域模块仍使用 Spring stereotype/事务注解；`TransactionTemplate` 集中在 infrastructure，活动部署使用领域服务的声明式事务。
 
 ## 抽奖与异步主链路
 
 1. [LotteryController.java](../../lottery-interfaces/src/main/java/com/anontokyo/lottery/interfaces/web/LotteryController.java) 校验认证身份与参数，执行本机 Semaphore 与 Redis Lua 限流准入，将 `userId` 转为内部 `uId` 调用抽奖用例。
 2. [ActivityProcessImpl.java](../../lottery-application/src/main/java/com/anontokyo/lottery/application/process/draw/impl/ActivityProcessImpl.java) 获取用户与活动维度短锁，按 `requestId` 查询参与记录；已消费则回放，未消费则继续原 take。
-3. [BaseActivityPartake.java](../../lottery-domain/src/main/java/com/anontokyo/lottery/domain/activity/service/partake/BaseActivityPartake.java) 校验活动状态与时间，编排 TX1：同一 MySQL 事务内条件扣减个人次数并创建参与记录。系统无活动总名额限制。
+3. [ActivityPartakeImpl.java](../../lottery-domain/src/main/java/com/anontokyo/lottery/domain/activity/service/partake/impl/ActivityPartakeImpl.java) 校验活动状态与时间，编排 TX1：同一 MySQL 事务内条件扣减个人次数并创建参与记录。系统无活动总名额限制。
 4. [DrawExecutor.java](../../lottery-domain/src/main/java/com/anontokyo/lottery/domain/draw/service/draw/impl/DrawExecutor.java) 读取活动奖池快照并加权采样。未中奖直接消费 take；命中奖品时发送库存 Half Message。
 5. [OrderRepository.java](../../lottery-infrastructure/src/main/java/com/anontokyo/lottery/infrastructure/repository/OrderRepository.java) 在 Half Message 确认后执行 TX2，锁定 take、登记 Redis 预扣并插入订单。
 6. [StockSettlementListener.java](../../lottery-application/src/main/java/com/anontokyo/lottery/application/mq/consumer/StockSettlementListener.java) 在 TX3 写唯一账本并条件扣减 MySQL 库存（新活动默认 8 桶，存量兼容单行），终态 CAS 同时登记发奖义务并发送发奖消息；[LotteryScheduledTasks.java](../../lottery-application/src/main/java/com/anontokyo/lottery/application/worker/LotteryScheduledTasks.java) 扫描到期活动、孤立预扣与超时义务。

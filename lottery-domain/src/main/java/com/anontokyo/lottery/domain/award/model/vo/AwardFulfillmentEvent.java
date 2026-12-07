@@ -27,12 +27,6 @@ public class AwardFulfillmentEvent {
     /** 奖品内容「描述、奖品码、sku」 */
     private String awardContent;
 
-    /** 四级送货地址（只有实物类商品需要地址） */
-    private ShippingAddress shippingAddress;
-
-    /** 扩展信息，用于一些个性商品发放所需要的透传字段内容 */
-    private String extInfo;
-
     /** 关联的用户参与记录ID（幂等回放） */
     private Long takeId;
 
@@ -60,28 +54,12 @@ public class AwardFulfillmentEvent {
         this.uId = uId;
     }
 
-    public ShippingAddress getShippingAddress() {
-        return shippingAddress;
-    }
-
-    public void setShippingAddress(ShippingAddress shippingAddress) {
-        this.shippingAddress = shippingAddress;
-    }
-
     public Long getOrderId() {
         return orderId;
     }
 
     public void setOrderId(Long orderId) {
         this.orderId = orderId;
-    }
-
-    public String getExtInfo() {
-        return extInfo;
-    }
-
-    public void setExtInfo(String extInfo) {
-        this.extInfo = extInfo;
     }
 
     public Integer getAwardType() {
@@ -117,8 +95,6 @@ public class AwardFulfillmentEvent {
                 ", awardId='" + awardId + '\'' +
                 ", awardType=" + awardType +
                 ", awardName='" + awardName + '\'' +
-                ", shippingAddress=" + shippingAddress +
-                ", extInfo='" + extInfo + '\'' +
                 '}';
     }
 }

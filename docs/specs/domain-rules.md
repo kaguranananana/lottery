@@ -2,8 +2,7 @@
 
 ## 参与与订单
 
-- [ActivityPartakeImpl.java](../../lottery-domain/src/main/java/com/anontokyo/lottery/domain/activity/service/partake/impl/ActivityPartakeImpl.java) 校验活动状态为 `RUNNING` 且当前时间在活动区间内。
-- [BaseActivityPartake.java](../../lottery-domain/src/main/java/com/anontokyo/lottery/domain/activity/service/partake/BaseActivityPartake.java) 查询未消费 take，仅允许同 `requestId` 复用（其他请求返回 `D007` + `pendingRequestId`，缺归属返回 `D008`）。TX1 仅在同一本地事务内扣减个人次数并插入 take；唯一键冲突回滚次数扣减并重查归属。系统无活动总抽奖名额限制。
+- [ActivityPartakeImpl.java](../../lottery-domain/src/main/java/com/anontokyo/lottery/domain/activity/service/partake/impl/ActivityPartakeImpl.java) 校验活动状态为 `RUNNING` 且当前时间在活动区间内；查询未消费 take，仅允许同 `requestId` 复用（其他请求返回 `D007` + `pendingRequestId`，缺归属返回 `D008`）。TX1 仅在同一本地事务内扣减个人次数并插入 take；唯一键冲突回滚次数扣减并重查归属。系统无活动总抽奖名额限制。
 - [AwardOrderImpl.java](../../lottery-domain/src/main/java/com/anontokyo/lottery/domain/award/service/order/impl/AwardOrderImpl.java) 使用 `IdGenerator` 生成订单号，委托 `saveDrawOrderWithTakeLock` 同事务消费 take 并写订单；不得将消费 take 与写订单拆分为两次提交。
 
 ## 概率模型
