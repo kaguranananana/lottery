@@ -23,20 +23,15 @@ public class ActiveSpecLinksTest {
     @Test
     public void activeDocsAndSpecsLinkToExistingFiles() throws IOException {
         List<Path> pages = new ArrayList<>();
-        Path specs = Paths.get("../docs/specs");
-        try (Stream<Path> files = Files.walk(specs)) {
-            List<Path> specPages = files.filter(path -> path.toString().endsWith(".md")).collect(Collectors.toList());
-            assertFalse("现行规范未找到", specPages.isEmpty());
-            pages.addAll(specPages);
-        }
         try (Stream<Path> topDocs = Files.list(Paths.get("../docs"))) {
-            topDocs.filter(path -> Files.isRegularFile(path) && path.toString().endsWith(".md"))
-                    .forEach(pages::add);
+            List<Path> docPages = topDocs.filter(path -> Files.isRegularFile(path) && path.toString().endsWith(".md"))
+                    .collect(Collectors.toList());
+            assertFalse("现行文档未找到", docPages.isEmpty());
+            pages.addAll(docPages);
         }
         pages.add(Paths.get("../README.md"));
         pages.add(Paths.get("../AGENTS.md"));
-        pages.add(Paths.get("../doc/README.md"));
-        pages.add(Paths.get("../docs/archive/README.md"));
+        pages.add(Paths.get("../doc/performance/README.md"));
 
         for (Path page : pages) {
             assertTrue("现行文档缺失: " + page, Files.exists(page));

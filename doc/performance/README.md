@@ -1,6 +1,6 @@
 # Lottery 实际性能压测复现
 
-> 压测口径与硬约束见 [性能压测契约](../../docs/specs/performance-testing.md)；V9 RocketMQ 事务消息与八桶库存实验结论见 [RocketMQ 事务与故障验证报告](../../docs/archive/reports/rocketmq-transactional-report.md) 与 [库存分桶对照实验](../../docs/archive/reports/stock-bucket-closure-evidence-20261115.md)。
+> 当前主线架构与最新实测快照见 [docs/PROJECT_STATUS.md](../../docs/PROJECT_STATUS.md) 与 [docs/architecture.md](../../docs/architecture.md)。
 
 ## 隔离环境与端口
 

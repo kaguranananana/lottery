@@ -108,7 +108,7 @@
 
 - RocketMqProducer 先发送库存 Half Message，再由 OrderRepository 在 TX2 锁参与、登记 Redis Lua 预扣并写订单。回查看订单、截止时间和参与锁。移除 Kafka 运行时依赖、库存应用首发、发送回写和代数；保留库存到期核对、发奖义务、BLOCKED 和账本/CAS。
 - Java 8 clean package、45 项默认单测、56 项真实集成通过。首次进程演练发现生产者启动未向 Broker 注册，修复后真实 SIGKILL 两处复演。提交前持锁回查 Unknown，重启约 1.97 秒回滚并回补；提交后重启约 1.83 秒回查 Commit 并完成原订单。
-- JMeter 40/80/120/150 RPS 持续窗口分别为 190/190/190/300 秒，全部通过原门槛，96,539 单逐笔对账。150 RPS 实际 149.83/s、HTTP P99 538 ms、库存和发奖 P95 上界 907/926 ms、4.50 秒排空。旧库、其他工作区和 Kafka 历史结果保留。对照边界与证据见 [重构报告](archive/reports/rocketmq-transactional-report.md)。
+- JMeter 40/80/120/150 RPS 持续窗口分别为 190/190/190/300 秒，全部通过原门槛，96,539 单逐笔对账。150 RPS 实际 149.83/s、HTTP P99 538 ms、库存和发奖 P95 上界 907/926 ms、4.50 秒排空。旧库、其他工作区和 Kafka 历史结果保留。原对照边界与证据曾记录于 `archive/reports/rocketmq-transactional-report.md`（历史 V9 归档已清理）。
 
 ## 2026-11-15 · 演示账户、抽奖次数与活动奖品
 
@@ -130,7 +130,7 @@
 - `FinalBusinessE2eManualIT` 改为默认八桶，停止消费者后制造 BLOCKED，真实消息恢复后核对只扣一次额度、一个参与和订单、一条账本、Redis/MySQL 都剩 9，以及模拟发奖终态。新增 `mq-e2e/verify.sh`；测试 Broker 改用隔离端口 19911。
 - `OrderRepository` 与 `RedisStockReservations` 实测复现并修复预扣扫描饥饿。失败项延后一分钟，原参与仍可立即核对，已清理成员不复活。库存完成 CAS 要求匹配的已提交账本，并原子登记发奖义务；验证 TX3 已提交、CAS 失败后的 Broker 重放。
 - 活动不存在返回 D010 且无抽奖状态写入；只读查询复用活动仓储，默认门禁检查 Web 不直接引用 DAO/PO 和现行规范链接。删除无调用的更新空实现和已被生产链路覆盖的手写库存测试。
-- 实际通过：Java 8 `mvn clean package` 55 项、隔离中间件 44 项、SQL 专项 31 项；三项快速回归含在 44 项内。首轮整套因 Broker 重启的长轮询跨测试残留超时，保留原阈值并修好测试隔离后通过。命令和边界见 [验证记录](archive/validation/engineering-quality-20261115.md)。
+- 实际通过：Java 8 `mvn clean package` 55 项、隔离中间件 44 项、SQL 专项 31 项；三项快速回归含在 44 项内。首轮整套因 Broker 重启的长轮询跨测试残留超时，保留原阈值并修好测试隔离后通过。原命令和边界曾记录于 `archive/validation/engineering-quality-20261115.md`（历史 V9 归档已清理）。
 
 ## 2026-12-01 · 重构项目文档、迁移技术规范并彻底移除 Trellis
 

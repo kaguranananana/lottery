@@ -1,6 +1,6 @@
 # Architecture Notes
 
-本文记录当前主线（单库 6 表、热路径 Redis 分片单 Lua 原子决策与 RocketMQ 微批异步落库）的架构决策、组件职责与已知约束。详细契约见 [技术规范索引](./specs/index.md)。
+本文记录当前主线（单库 6 表、热路径 Redis 分片单 Lua 原子决策与 RocketMQ 微批异步落库）的架构决策、组件职责与已知约束。项目当前进度见 [PROJECT_STATUS.md](./PROJECT_STATUS.md)。
 
 ---
 
@@ -84,6 +84,6 @@ DRAFT(1) ──确认就绪──▶ READY(4) ──到开始时间──▶ RUN
 | 层级 | 内容 | 环境 |
 | --- | --- | --- |
 | 单元测试（默认门禁） | 概率抽样、热路径单 Lua 编排与回放、微批编解码、WAL/Outbox 回调、降级事务回滚、缓存提交后失效、Web 持久化边界与规范链接检查 | 无需外部环境（`mvn clean test`） |
-| 真实中间件回归 | `DemoAccountsManualIT`、`DrawAdmissionRedisManualIT`、`FulfillmentEventStatusCasManualIT` 与 SQL 专项 | 专用隔离 Docker Compose，见 [测试与质量门禁](./specs/testing-and-quality.md) |
+| 真实中间件回归 | `DemoAccountsManualIT`、`DrawAdmissionRedisManualIT`、`FulfillmentEventStatusCasManualIT` 与 SQL 专项 | 专用隔离 Docker Compose，见 [压测与演示环境](../doc/performance/README.md) |
 
-历史迁移（V5/V6/V7/V8）与历次故障/压测报告归档在 [docs/archive/](./archive/README.md)。
+历次实质开发与验证记录见 [DEVLOG.md](./DEVLOG.md)。
