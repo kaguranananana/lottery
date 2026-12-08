@@ -1,0 +1,277 @@
+# 独立压测栈（Redis 1 主 2 从 + 3 哨兵高可用模式）；端口仅绑定本机，不挂载其它项目数据。
+# redis-net 仅提供共享 loopback 命名空间，使容器内节点与宿主机 Spring Boot 均通过 127.0.0.1:<port> 访问；
+# 停止单个 redis-* 容器时仅关闭对应 Redis 实例，不影响其它 Redis 节点与 Sentinel。
+name: lottery-rocketmq-perf
+services:
+  mysql:
+    image: mysql:8.0.46
+    stop_grace_period: 60s
+    cpus: 2
+    mem_limit: 2g
+    environment:
+      MYSQL_ROOT_PASSWORD: perf-only
+      TZ: Asia/Shanghai
+    ports: ['127.0.0.1:13349:3306']
+    command: ['--character-set-server=utf8mb4', '--collation-server=utf8mb4_unicode_ci', '--slow-query-log=ON', '--long-query-time=0.05', '--log-output=TABLE']
+    healthcheck:
+      test: ['CMD', 'mysqladmin', 'ping', '--protocol=TCP', '-h', '127.0.0.1', '-pperf-only']
+      interval: 5s
+      timeout: 3s
+      retries: 30
+
+  redis-net:
+    image: redis:7.2.16
+    command: ['sleep', 'infinity']
+    ports:
+      - '127.0.0.1:17581:17581'
+      - '127.0.0.1:17582:17582'
+      - '127.0.0.1:17583:17583'
+      - '127.0.0.1:27581:27581'
+      - '127.0.0.1:27582:27582'
+      - '127.0.0.1:27583:27583'
+
+  redis-1:
+    image: redis:7.2.16
+    network_mode: 'service:redis-net'
+    depends_on: [redis-net]
+    cpus: 1
+    mem_limit: 256m
+    volumes:
+      - redis-1-data:/data
+    entrypoint: ['/bin/sh', '-c']
+    command:
+      - |
+        if [ ! -f /data/redis.conf ]; then
+          cat <<'EOF' > /data/redis.conf
+        port 17581
+        bind 0.0.0.0
+        protected-mode no
+        dir /data
+        appendonly yes
+        appendfsync everysec
+        min-replicas-to-write 1
+        min-replicas-max-lag 10
+        latency-monitor-threshold 1
+        replica-announce-ip 127.0.0.1
+        replica-announce-port 17581
+        EOF
+        fi
+        exec redis-server /data/redis.conf
+    healthcheck:
+      test: ['CMD', 'redis-cli', '-p', '17581', 'ping']
+      interval: 2s
+      timeout: 2s
+      retries: 15
+
+  redis-2:
+    image: redis:7.2.16
+    network_mode: 'service:redis-net'
+    depends_on:
+      redis-1:
+        condition: service_healthy
+    cpus: 1
+    mem_limit: 256m
+    volumes:
+      - redis-2-data:/data
+    entrypoint: ['/bin/sh', '-c']
+    command:
+      - |
+        if [ ! -f /data/redis.conf ]; then
+          cat <<'EOF' > /data/redis.conf
+        port 17582
+        bind 0.0.0.0
+        protected-mode no
+        dir /data
+        replicaof 127.0.0.1 17581
+        appendonly yes
+        appendfsync everysec
+        min-replicas-to-write 1
+        min-replicas-max-lag 10
+        latency-monitor-threshold 1
+        replica-announce-ip 127.0.0.1
+        replica-announce-port 17582
+        EOF
+        fi
+        exec redis-server /data/redis.conf
+    healthcheck:
+      test: ['CMD', 'redis-cli', '-p', '17582', 'ping']
+      interval: 2s
+      timeout: 2s
+      retries: 15
+
+  redis-3:
+    image: redis:7.2.16
+    network_mode: 'service:redis-net'
+    depends_on:
+      redis-1:
+        condition: service_healthy
+    cpus: 1
+    mem_limit: 256m
+    volumes:
+      - redis-3-data:/data
+    entrypoint: ['/bin/sh', '-c']
+    command:
+      - |
+        if [ ! -f /data/redis.conf ]; then
+          cat <<'EOF' > /data/redis.conf
+        port 17583
+        bind 0.0.0.0
+        protected-mode no
+        dir /data
+        replicaof 127.0.0.1 17581
+        appendonly yes
+        appendfsync everysec
+        min-replicas-to-write 1
+        min-replicas-max-lag 10
+        latency-monitor-threshold 1
+        replica-announce-ip 127.0.0.1
+        replica-announce-port 17583
+        EOF
+        fi
+        exec redis-server /data/redis.conf
+    healthcheck:
+      test: ['CMD', 'redis-cli', '-p', '17583', 'ping']
+      interval: 2s
+      timeout: 2s
+      retries: 15
+
+  sentinel-1:
+    image: redis:7.2.16
+    network_mode: 'service:redis-net'
+    depends_on:
+      redis-1:
+        condition: service_healthy
+      redis-2:
+        condition: service_healthy
+      redis-3:
+        condition: service_healthy
+    cpus: 0.25
+    mem_limit: 64m
+    entrypoint: ['/bin/sh', '-c']
+    command:
+      - |
+        cat <<'EOF' > /tmp/sentinel.conf
+        port 27581
+        bind 0.0.0.0
+        protected-mode no
+        sentinel announce-ip 127.0.0.1
+        sentinel announce-port 27581
+        sentinel monitor mymaster 127.0.0.1 17581 2
+        sentinel down-after-milliseconds mymaster 3000
+        sentinel failover-timeout mymaster 10000
+        sentinel parallel-syncs mymaster 1
+        EOF
+        exec redis-sentinel /tmp/sentinel.conf
+    healthcheck:
+      test: ['CMD', 'redis-cli', '-p', '27581', 'ping']
+      interval: 2s
+      timeout: 2s
+      retries: 15
+
+  sentinel-2:
+    image: redis:7.2.16
+    network_mode: 'service:redis-net'
+    depends_on:
+      redis-1:
+        condition: service_healthy
+      redis-2:
+        condition: service_healthy
+      redis-3:
+        condition: service_healthy
+    cpus: 0.25
+    mem_limit: 64m
+    entrypoint: ['/bin/sh', '-c']
+    command:
+      - |
+        cat <<'EOF' > /tmp/sentinel.conf
+        port 27582
+        bind 0.0.0.0
+        protected-mode no
+        sentinel announce-ip 127.0.0.1
+        sentinel announce-port 27582
+        sentinel monitor mymaster 127.0.0.1 17581 2
+        sentinel down-after-milliseconds mymaster 3000
+        sentinel failover-timeout mymaster 10000
+        sentinel parallel-syncs mymaster 1
+        EOF
+        exec redis-sentinel /tmp/sentinel.conf
+    healthcheck:
+      test: ['CMD', 'redis-cli', '-p', '27582', 'ping']
+      interval: 2s
+      timeout: 2s
+      retries: 15
+
+  sentinel-3:
+    image: redis:7.2.16
+    network_mode: 'service:redis-net'
+    depends_on:
+      redis-1:
+        condition: service_healthy
+      redis-2:
+        condition: service_healthy
+      redis-3:
+        condition: service_healthy
+    cpus: 0.25
+    mem_limit: 64m
+    entrypoint: ['/bin/sh', '-c']
+    command:
+      - |
+        cat <<'EOF' > /tmp/sentinel.conf
+        port 27583
+        bind 0.0.0.0
+        protected-mode no
+        sentinel announce-ip 127.0.0.1
+        sentinel announce-port 27583
+        sentinel monitor mymaster 127.0.0.1 17581 2
+        sentinel down-after-milliseconds mymaster 3000
+        sentinel failover-timeout mymaster 10000
+        sentinel parallel-syncs mymaster 1
+        EOF
+        exec redis-sentinel /tmp/sentinel.conf
+    healthcheck:
+      test: ['CMD', 'redis-cli', '-p', '27583', 'ping']
+      interval: 2s
+      timeout: 2s
+      retries: 15
+
+  nameserver:
+    image: apache/rocketmq:5.3.4
+    command: ["sh", "mqnamesrv"]
+    environment:
+      JAVA_OPT_EXT: "-Xms128m -Xmx256m -Xmn64m"
+    ports: ["127.0.0.1:29876:9876"]
+
+  broker-store:
+    image: apache/rocketmq:5.3.4
+    user: "0"
+    entrypoint: ["/bin/sh", "-c", "chown 3000:3000 /home/rocketmq/store"]
+    volumes:
+      - rocketmq-store:/home/rocketmq/store
+
+  broker:
+    image: apache/rocketmq:5.3.4
+    command: ["sh", "mqbroker", "-n", "nameserver:9876", "-c", "/etc/rocketmq/broker.conf"]
+    depends_on:
+      nameserver:
+        condition: service_started
+      broker-store:
+        condition: service_completed_successfully
+    cpus: 2
+    mem_limit: 1g
+    environment:
+      JAVA_OPT_EXT: "-Xms256m -Xmx512m -Xmn128m"
+    ports: ["127.0.0.1:20911:20911"]
+    healthcheck:
+      test: ["CMD", "bash", "-c", "true </dev/tcp/127.0.0.1/20911"]
+      interval: 2s
+      timeout: 2s
+      retries: 30
+    volumes:
+      - ./broker.conf:/etc/rocketmq/broker.conf:ro
+      - rocketmq-store:/home/rocketmq/store
+
+volumes:
+  rocketmq-store:
+  redis-1-data:
+  redis-2-data:
+  redis-3-data:

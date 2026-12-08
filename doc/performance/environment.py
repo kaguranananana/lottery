@@ -1,12 +1,20 @@
 #!/usr/bin/env python3
 """只操作经过 Docker 项目、服务和端口确认的专用压测实例。"""
 import json
+import os
 import pathlib
 import subprocess
 import sys
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
-COMPOSE = ['docker', 'compose', '-p', 'lottery-rocketmq-perf', '-f', str(ROOT / 'doc/performance/compose-rocketmq.yml')]
+
+
+def compose_cmd(sentinel=False):
+    filename = 'compose-redis-sentinel.yml' if sentinel else 'compose-rocketmq.yml'
+    return ['docker', 'compose', '-p', 'lottery-rocketmq-perf', '-f', str(ROOT / 'doc/performance' / filename)]
+
+
+COMPOSE = compose_cmd(os.environ.get('PERF_REDIS_MODE') == 'sentinel')
 
 def verify():
     # 以 Docker 容器标签和实际绑定端口确定身份，不能只凭数据库名判断环境。
@@ -32,18 +40,24 @@ def initialize():
 
 
 if __name__ == '__main__':
-    action = sys.argv[1]
+    args = sys.argv[1:]
+    sentinel = os.environ.get('PERF_REDIS_MODE') == 'sentinel'
+    if '--sentinel' in args:
+        sentinel = True
+        args = [a for a in args if a != '--sentinel']
+    cmd = compose_cmd(sentinel)
+    action = args[0]
     if action == 'up':
-        subprocess.run(COMPOSE + ['up', '-d', '--wait'], check=True)
+        subprocess.run(cmd + ['up', '-d', '--wait'], check=True)
     elif action == 'init':
         initialize()
     elif action == 'stop':
         verify()
         # 真实数据量下默认关闭宽限曾导致 MySQL 被 SIGKILL；给予持久化关闭足够时间。
-        subprocess.run(COMPOSE + ['stop', '--timeout', '60'], check=True)
+        subprocess.run(cmd + ['stop', '--timeout', '60'], check=True)
     elif action == 'clean':
         # down -v 只针对此专用项目；保留仓库中的全部原始结果。
         verify()
-        subprocess.run(COMPOSE + ['down', '-v'], check=True)
+        subprocess.run(cmd + ['down', '-v'], check=True)
     else:
         raise ValueError(action)

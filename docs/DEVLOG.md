@@ -194,3 +194,16 @@
     - `semantics.py`：50 并发异请求 50/50 建单、50 并发同 `requestId` 全部 `0000` 返回同一参与/订单且仅扣 1 次额度与库存、1ms 客户端超时重放 PASS；
     - `mysql_diagnosis.py`：累计 **411,527 笔**参与/订单/额度全量核对 0 偏差、0 负库存、0 死锁，发奖 Outbox 扫描命中 `idx_fulfillment_retry` 扫描 **0 行（0.011ms）**；收尾已停止应用并 `environment.py clean` 清空测试容器。
 - **回滚说明**：本改动仅针对实验分支测试库（无生产数据）；回退代码可 `git revert` 或切回 `5a1cde6` / `main`，若已启用 6 表库则需同时以目标版本 Schema 重建测试库（或恢复切换前备份）并清理/隔离 Redis 状态与 RocketMQ 批消息。
+
+## 2026-12-08 · 搭建 Redis 1 主 2 从 + 3 哨兵高可用压测栈、故障转移演练与对照压测
+
+- **零生产代码改动落地 Redis Sentinel 高可用验证栈**：
+  - 新增 `doc/performance/compose-redis-sentinel.yml`（共享 `redis-net` loopback 命名空间避免 macOS Docker Sentinel 内网 IP 不可达，3 个 Redis 7.2.16 实例 `17581-17583` 各配独立卷、AOF `everysec`、`min-replicas-to-write 1`、`min-replicas-max-lag 10`，3 个 Sentinel `27581-27583` 配 `quorum=2` / `down-after-milliseconds 3000` / `failover-timeout 10000`）与 `doc/performance/application-perf-sentinel.yml`（仅将 Spring Redis 配置切换为 `spring.redis.sentinel.master/nodes`）。
+  - 扩展 `doc/performance/environment.py`、`start.sh`、`run.py`、`diagnostics.py` 支持 `PERF_REDIS_MODE=sentinel` 与 `PERF_CONFIG` 覆盖（不改变既有单实例模式），修复 `diagnostics.py` 窗口内仅采到 1 条 broker 样本时的除零异常；新增 `doc/performance/redis_failover_test.py` 自动化主节点强停演练脚本并更新 `doc/performance/README.md`。
+- **实测结果（隔离 Docker 栈，生产 Java/SQL 零修改）**：
+  - **实时主节点故障转移演练（`redis_failover_test.py`，活动 `920001`）**：4 线程持续压入真实 `/api/v1/draw` 期间执行 `docker stop -t 1 lottery-rocketmq-perf-redis-1-1`；Sentinel **`5,070.2 ms`** 完成选举切换新主 `redis-2`（`17582`），Spring Boot Lettuce **`5,072.1 ms`** 自动恢复写入（选主后 **`1.9 ms`** 切通），故障切换期间 1,233 笔实时请求 100% HTTP 200（`0000`）；拉起旧主后自动降级为从节点并追平（`connected_slaves=2`，`master_link_status=up`）；全量逐 ID 对账 `1,274 / 1,274`（0 丢失、0 超卖、0 重复订单、0 负额度、WAL 归零）PASS。
+  - **切主后 JMeter 压测与单机 AOF 消融对照（对比同机单 Redis 基线 `six-table-bench`）**：
+    - `t64`（64 线程，25s）：Sentinel+3xAOF `2,591.1 RPS`（P50 `18ms` / P99 `98ms`，55,539 单 `6.09s` 排空，对账 PASS）；关 AOF 对照 `t64-noaof` `2,651.0 RPS`（P50 `17ms` / P99 `86ms`，58,826 单 `5.53s` 排空，对账 PASS）；对比单 Redis 基线 `6,973.4 RPS`（P50 `8ms` / P99 `20ms`）。
+    - `t256`（256 线程，30s）：Sentinel+3xAOF `3,493.8 RPS`（P50 `52ms` / P99 `221ms`，92,500 单 `5.83s` 排空，对账 PASS）；关 AOF 对照 `t256-noaof` `3,143.7 RPS`（P50 `61ms` / P99 `209ms`，84,272 单 `6.16s` 排空，对账 PASS）；对比单 Redis 基线 `9,753.1 RPS`（P50 `23ms` / P99 `58ms`）。
+    - **根因证据**：Redis 主节点服务端 `EVALSHA` 平均仅 `0.61 ms`（21,694 次），但主节点累计向 2 个从节点发送 `273 MB` 复制流且 3 节点 AOF 共写入 `323 MB`，与 MySQL 双 1 刷盘（`1.61 GB`）、RocketMQ `SYNC_FLUSH` 及 3 个 Sentinel 共处同一 Mac Docker Desktop 虚拟机导致整体 CPU/IO 调度变慢（不碰 Redis 的 `OrderRepository.persistDrawBatch` 也从 `289 ms` 升至 `541–567 ms`，`RocketMqProducer.sendDrawBatch` 从 `12.2 ms` 升至 `33.9 ms`）；单机 AOF 刷盘约占 Redis 批延迟的 12–15%（`12.28 ms -> 10.74 ms`），其余为单机 10 容器争抢同一 VM 资源。结论：单机多实例适合高可用/故障转移验证，生产部署必须跨物理机/可用区隔离。
+  - **幂等、对账与单测**：`semantics.py` PASS；累计 **292,463 笔** `mysql_diagnosis.py` 全量对账 0 偏差、0 负库存；Corretto Java 8 (`1.8.0_482`) `mvn clean test` 49/49 全绿；收尾已停止压测应用与全部测试容器。

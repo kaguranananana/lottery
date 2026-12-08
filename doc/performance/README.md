@@ -37,6 +37,25 @@ python3 doc/performance/preflight.py doc/performance/results/rocketmq-run/prefli
 python3 doc/performance/mysql_diagnosis.py doc/performance/results/rocketmq-run/mysql
 ```
 
+## Redis 1 主 2 从 + 3 哨兵（Sentinel）高可用模式
+
+使用 [compose-redis-sentinel.yml](./compose-redis-sentinel.yml) 与 [application-perf-sentinel.yml](./application-perf-sentinel.yml) 在隔离压测栈中部署 3 个 Redis 节点（`17581` / `17582` / `17583`，默认开启 AOF `everysec` 与 `min-replicas-to-write 1`）和 3 个 Sentinel 节点（`27581` / `27582` / `27583`，`quorum=2`），业务代码零改动：
+
+```bash
+PERF_REDIS_MODE=sentinel python3 doc/performance/environment.py up
+bash lottery-interfaces/src/test/resources/mq-e2e/create-topics.sh lottery-rocketmq-perf-broker-1 20911
+PERF_REDIS_MODE=sentinel python3 doc/performance/environment.py init
+PERF_CONFIG="$PWD/doc/performance/application-perf-sentinel.yml" bash doc/performance/start.sh doc/performance/results/redis-sentinel-bench --lottery.draw.admission.enabled=false
+
+# 实时强停主节点故障转移演练 + 旧主恢复从节点 + 全量对账
+PERF_REDIS_MODE=sentinel python3 doc/performance/redis_failover_test.py --session redis-sentinel-bench --name failover --id 920001
+
+# JMeter 压测（需携带 PERF_REDIS_MODE=sentinel 以通过 Sentinel 自动定位当前主节点）
+PERF_REDIS_MODE=sentinel python3 doc/performance/run.py --session redis-sentinel-bench --name t64 --id 920064 --threads 64 --duration 25 --warmup 5 --ramp 2 --users 400000 --jmeter /path/to/jmeter
+```
+
+停止与清理同样传入 `PERF_REDIS_MODE=sentinel`（或 `--sentinel`）。
+
 采集项包括 JTL、MySQL digest、订单落库与发奖完成时间、RocketMQ 两组实际队列位点、Redis WAL 与数据库终态逐 ID 对账。`0000` 为中奖，`D001` 为未中奖（含售罄），`0004` 为用户额度耗尽；HTTP 200 不等于业务成功。
 
 ## 停止与安全清理

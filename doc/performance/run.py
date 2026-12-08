@@ -28,7 +28,29 @@ def write(path, value):
 def command(args):
     return subprocess.check_output(args, stderr=subprocess.PIPE, timeout=20).decode()
 
+def sentinel_master_port():
+    last_error = None
+    for port in (27581, 27582, 27583):
+        try:
+            lines = command([
+                'docker', 'exec', 'lottery-rocketmq-perf-redis-net-1',
+                'redis-cli', '-p', str(port), '--raw',
+                'SENTINEL', 'get-master-addr-by-name', 'mymaster',
+            ]).strip().splitlines()
+            if len(lines) >= 2 and lines[1].isdigit():
+                return int(lines[1])
+        except Exception as exc:
+            last_error = exc
+    raise RuntimeError(f'无法从 Sentinel 获取 mymaster 主节点地址: {last_error}')
+
+
 def redis(*args):
+    if os.environ.get('PERF_REDIS_MODE') == 'sentinel':
+        port = sentinel_master_port()
+        return command([
+            'docker', 'exec', 'lottery-rocketmq-perf-redis-net-1',
+            'redis-cli', '-p', str(port), '--raw', *args,
+        ])
     return command(['docker','exec','lottery-rocketmq-perf-redis-1','redis-cli','--raw',*args])
 
 def orders_query(id):
