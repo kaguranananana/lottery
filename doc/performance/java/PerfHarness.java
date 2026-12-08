@@ -10,11 +10,9 @@ import com.anontokyo.lottery.application.mq.producer.OutboxDispatcher;
 import com.anontokyo.lottery.common.Constants;
 import com.anontokyo.lottery.domain.activity.model.aggregates.ActivityConfigRich;
 import com.anontokyo.lottery.domain.activity.model.req.ActivityConfigReq;
-import com.anontokyo.lottery.domain.activity.model.req.PartakeReq;
 import com.anontokyo.lottery.domain.activity.model.vo.*;
 import com.anontokyo.lottery.domain.activity.service.deploy.IActivityDeploy;
 import com.anontokyo.lottery.domain.activity.service.lifecycle.ActivityLifecycleService;
-import com.anontokyo.lottery.domain.activity.service.partake.IActivityPartake;
 import com.zaxxer.hikari.HikariDataSource;
 import com.zaxxer.hikari.metrics.IMetricsTracker;
 import org.springframework.boot.SpringApplication;
@@ -158,29 +156,6 @@ public class PerfHarness {
         result.put("activityId", id);
         result.put("users", users);
         return result;
-    }
-
-    @PostMapping("/__perf/pending")
-    public Object pending(@RequestParam("id") long id, @RequestParam("user") String user, @RequestParam("request") String request) {
-        // 单独创建合法未消费参与记录，用于验证新请求 D007 与原请求恢复，非修改生产抽奖逻辑。
-        return context.getBean(IActivityPartake.class).doPartake(new PartakeReq(user, id, request));
-    }
-
-    @PostMapping("/__perf/replay")
-    public void replay(@RequestParam("activityId") long activityId, @RequestParam("user") String user,
-            @RequestParam("order") long order, @RequestParam("award") String award) throws Exception {
-        com.anontokyo.lottery.domain.award.service.order.IAwardOrder orders = context.getBean(com.anontokyo.lottery.domain.award.service.order.IAwardOrder.class);
-        com.anontokyo.lottery.domain.award.model.vo.AwardFulfillmentEvent invoice = orders.queryFulfillmentEventByOrderId(user, order);
-        // 只重投已有订单；测试控制面不创建订单，也不修改库存或完成状态。
-        if (invoice == null) throw new IllegalArgumentException("重投订单不存在 " + order);
-        com.anontokyo.lottery.domain.award.model.vo.AwardStockSettlementVO stock = new com.anontokyo.lottery.domain.award.model.vo.AwardStockSettlementVO();
-        stock.setTakeId(invoice.getTakeId()); stock.setuId(user); stock.setOrderId(order); stock.setActivityId(activityId); stock.setAwardId(award);
-        RocketMqProducer producer = context.getBean(RocketMqProducer.class);
-        // 两次实际 broker 确认后返回，消费者仍由真实 RocketMQ 异步驱动。
-        for (int i = 0; i < 2; i++) {
-            producer.sendStockSettlement(stock);
-            producer.sendAwardFulfillment(invoice);
-        }
     }
 
     @GetMapping("/__perf/metrics")

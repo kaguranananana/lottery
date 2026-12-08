@@ -2,22 +2,33 @@ package com.anontokyo.lottery.infrastructure.repository;
 
 import com.anontokyo.lottery.common.Constants;
 import com.anontokyo.lottery.domain.activity.model.req.PartakeReq;
-import com.anontokyo.lottery.domain.activity.model.vo.*;
+import com.anontokyo.lottery.domain.activity.model.vo.ActivityBillVO;
+import com.anontokyo.lottery.domain.activity.model.vo.ActivityPrizeVO;
+import com.anontokyo.lottery.domain.activity.model.vo.ActivityQuotaVO;
+import com.anontokyo.lottery.domain.activity.model.vo.ActivityVO;
+import com.anontokyo.lottery.domain.activity.model.vo.AlterStateVO;
+import com.anontokyo.lottery.domain.activity.model.vo.AwardVO;
+import com.anontokyo.lottery.domain.activity.model.vo.PublicActivityPrizeVO;
 import com.anontokyo.lottery.domain.activity.repository.IActivityRepository;
 import com.anontokyo.lottery.domain.draw.repository.IFastDrawGateway;
 import com.anontokyo.lottery.infrastructure.cache.CacheConfigProperties;
 import com.anontokyo.lottery.infrastructure.cache.TwoLevelCacheService;
-import com.anontokyo.lottery.infrastructure.dao.*;
+import com.anontokyo.lottery.infrastructure.dao.IActivityDao;
+import com.anontokyo.lottery.infrastructure.dao.IActivityPrizeDao;
+import com.anontokyo.lottery.infrastructure.dao.IAwardDao;
+import com.anontokyo.lottery.infrastructure.dao.IUserActivityQuotaDao;
+import com.anontokyo.lottery.infrastructure.po.Activity;
 import com.anontokyo.lottery.infrastructure.po.ActivityPrize;
-import com.anontokyo.lottery.infrastructure.po.*;
+import com.anontokyo.lottery.infrastructure.po.Award;
+import com.anontokyo.lottery.infrastructure.po.UserActivityQuota;
 import com.anontokyo.lottery.infrastructure.utils.RedisUtil;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.BeanUtils;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Repository;
-import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
+
 import javax.annotation.Resource;
 import java.util.ArrayList;
 import java.util.Date;
@@ -25,15 +36,10 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 
-/**
- * @description:
- * @author：anontokyo
- * @date: 2026/1/12
- */
 @Repository
 public class ActivityRepository implements IActivityRepository {
 
-    private Logger logger = LoggerFactory.getLogger(ActivityRepository.class);
+    private final Logger logger = LoggerFactory.getLogger(ActivityRepository.class);
 
     @Resource
     private IActivityDao activityDao;
@@ -48,14 +54,7 @@ public class ActivityRepository implements IActivityRepository {
     private IActivityPrizeDao activityPrizeDao;
 
     @Resource
-    private IAwardStockBucketDao awardStockBucketDao;
-
-    @Resource
     private IUserActivityQuotaDao userActivityQuotaDao;
-
-    /** 只影响新创建的奖品，存量奖品采用 DB 持久化的 stock_bucket_count。 */
-    @Value("${lottery.stock.bucket-count:8}")
-    private int stockBucketCount;
 
     @Resource
     private RedisUtil redisUtil;
@@ -96,50 +95,31 @@ public class ActivityRepository implements IActivityRepository {
         for (ActivityPrizeVO activityPrizeVO : activityPrizeList) {
             ActivityPrize activityPrize = new ActivityPrize();
             BeanUtils.copyProperties(activityPrizeVO, activityPrize);
-            if (stockBucketCount < 0 || stockBucketCount > 64) {
-                throw new IllegalArgumentException("stock bucket-count must be between 0 and 64");
-            }
-            activityPrize.setStockBucketCount(stockBucketCount);
             req.add(activityPrize);
             activityIds.add(activityPrizeVO.getActivityId());
         }
         activityPrizeDao.insertList(req);
-        if (stockBucketCount > 0) {
-            List<AwardStockBucket> buckets = new ArrayList<>();
-            for (ActivityPrize prize : req) {
-                buckets.addAll(StockBucketLayout.allocate(prize.getActivityId(),
-                        prize.getAwardId(), prize.getAwardCount(), stockBucketCount));
-            }
-            // 与奖品创建处在同一业务事务内：任何桶初始化失败，奖品也回滚。
-            awardStockBucketDao.insertList(buckets);
-        }
         for (Long activityId : activityIds) {
             twoLevelCacheService.evictActivityPrizeSnapshotCache(
                     Constants.RedisKey.KEY_LOTTERY_CACHE_ACTIVITY_PRIZE_SNAPSHOT(activityId));
         }
-
     }
 
     @Override
     public boolean alterStatus(Long activityId, Constants.ActivityState beforeState,
             Constants.ActivityState afterState) {
         if (afterState == Constants.ActivityState.RUNNING) {
-            // 所有启动入口集中在仓储，数据库行锁串行化预热与状态提交。
             return Boolean.TRUE.equals(transactionTemplate.execute(status -> {
                 Activity activity = activityDao.queryActivityForUpdate(activityId);
-                // 重复启动或已关闭不再预热，避免运行期缺失库存被回填。
                 if (activity == null || beforeState != Constants.ActivityState.READY
                         || !beforeState.getCode().equals(activity.getState())) {
                     return false;
                 }
                 Date now = new Date();
-                // 以锁定的真实活动时间为准，尚未开始或已经结束均不能启动。
                 if (activity.getBeginDateTime().after(now) || !activity.getEndDateTime().after(now)) {
                     return false;
                 }
-                // 任意 Redis 写入失败必须抛出，事务回滚使状态保持 READY。
                 warmupAwardStock(activity.getActivityId());
-                // 奖品库存可用后才发布 RUNNING，后续抽奖才能看到运行状态。
                 return updateStatus(activityId, beforeState, afterState);
             }));
         }
@@ -158,6 +138,7 @@ public class ActivityRepository implements IActivityRepository {
         }
         return count == 1;
     }
+
     @Override
     public ActivityBillVO queryActivityBill(PartakeReq req) {
         Activity activity = twoLevelCacheService.getActivityCache(
@@ -172,7 +153,6 @@ public class ActivityRepository implements IActivityRepository {
         ActivityBillVO activityBillVO = new ActivityBillVO();
         activityBillVO.setuId(req.getuId());
         activityBillVO.setActivityId(req.getActivityId());
-
         activityBillVO.setBeginDateTime(activity.getBeginDateTime());
         activityBillVO.setEndDateTime(activity.getEndDateTime());
         activityBillVO.setTakeCount(activity.getTakeCount());
@@ -227,7 +207,6 @@ public class ActivityRepository implements IActivityRepository {
     @Override
     public int warmupAwardStockForActivity(Long activityId) {
         return transactionTemplate.execute(status -> {
-            // 与启动使用同一行锁，保证检查 READY 到最后一个 SETNX 期间不会启动。
             Activity activity = activityDao.queryActivityForUpdate(activityId);
             if (activity == null || !Constants.ActivityState.READY.getCode().equals(activity.getState())) {
                 throw new IllegalStateException("只有 READY 活动允许预热，activityId=" + activityId);
@@ -237,20 +216,12 @@ public class ActivityRepository implements IActivityRepository {
     }
 
     private int warmupAwardStock(Long activityId) {
-        // 调用方持有活动行锁并已确认 READY；RUNNING 和 CLOSED 永远不从 MySQL 回填。
-        // 校验必须先于任何 Redis SETNX，否则缺桶/少库存可能被永久预热为错误余额。
-        int invalidLayouts = activityPrizeDao.countInvalidBucketLayouts(activityId);
-        if (invalidLayouts > 0) {
-            throw new IllegalStateException("activity prize stock bucket layout invalid, activityId="
-                    + activityId + ", invalidAwards=" + invalidLayouts);
-        }
         List<ActivityPrize> prizes = activityPrizeDao.queryActivityPrizeList(activityId);
         if (prizes.isEmpty()) {
             throw new IllegalStateException("活动奖池不能为空，activityId=" + activityId);
         }
         int warmedKeys = 0;
         for (ActivityPrize prize : prizes) {
-            // SETNX 保留已预热余额，只补齐首次启动前未建立的 Key。
             String key = Constants.RedisKey.KEY_LOTTERY_ACTIVITY_PRIZE_STOCK_COUNT(activityId, prize.getAwardId());
             warmedKeys += warmupKey(key, prize.getAwardSurplusCount());
         }
@@ -263,7 +234,6 @@ public class ActivityRepository implements IActivityRepository {
             // SETNX 保留之前成功预热的库存，绝不以数据库值覆盖实时库存。
             return redisUtil.setIfAbsent(key, String.valueOf(initialValue)) ? 1 : 0;
         } catch (RuntimeException e) {
-            // 保留出错 Key 和堆栈，异常向上传播使启动事务失败。
             logger.error("warmup stock key failed, key:{}", key, e);
             throw e;
         }
@@ -272,7 +242,7 @@ public class ActivityRepository implements IActivityRepository {
     @Override
     public List<ActivityVO> queryRunningActivityList() {
         List<Activity> activityList = activityDao.queryRunningActivityList();
-        List<ActivityVO> activityVOList = new ArrayList<>();
+        List<ActivityVO> activityVOList = new ArrayList<>(activityList.size());
         for (Activity activity : activityList) {
             ActivityVO activityVO = new ActivityVO();
             activityVO.setActivityId(activity.getActivityId());

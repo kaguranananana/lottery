@@ -32,42 +32,36 @@ def redis(*args):
     return command(['docker','exec','lottery-rocketmq-perf-redis-1','redis-cli','--raw',*args])
 
 def orders_query(id):
-    return f'SELECT u_id,activity_id,order_id,take_id,award_id,stock_settlement_event_status,fulfillment_event_status,award_fulfillment_status,UNIX_TIMESTAMP(update_time)*1000 AS done_ms,CAST(UNIX_TIMESTAMP(create_time)*1000 AS UNSIGNED) AS created_ms,CAST(UNIX_TIMESTAMP(stock_settled_at)*1000 AS UNSIGNED) AS stock_done_ms,CAST(UNIX_TIMESTAMP(fulfilled_at)*1000 AS UNSIGNED) AS grant_done_ms FROM lottery.draw_order WHERE activity_id={id}'
+    return f'SELECT u_id,activity_id,order_id,take_id,award_id,stock_settlement_event_status,fulfillment_event_status,award_fulfillment_status,UNIX_TIMESTAMP(update_time)*1000 AS done_ms,CAST(UNIX_TIMESTAMP(create_time)*1000 AS UNSIGNED) AS created_ms,CAST(UNIX_TIMESTAMP(fulfilled_at)*1000 AS UNSIGNED) AS grant_done_ms FROM lottery.draw_order WHERE activity_id={id}'
 
 def snapshot(id):
     query=f"""SELECT COUNT(*),COUNT(CASE WHEN stock_settlement_event_status<>1 THEN 1 END),
         COUNT(CASE WHEN fulfillment_event_status<>1 OR award_fulfillment_status<>1 THEN 1 END),
         COUNT(CASE WHEN stock_settlement_event_status=4 THEN 1 END),
-        COUNT(CASE WHEN stock_retry_at<=NOW(3) THEN 1 END),
         COUNT(CASE WHEN fulfillment_retry_at<=NOW(3) THEN 1 END)
         FROM lottery.draw_order WHERE activity_id={id};"""
-    fields=('orders','stockPending','grantPending','blocked','stockDue','fulfillmentDue')
+    fields=('orders','stockPending','grantPending','blocked','fulfillmentDue')
     return dict(zip(fields,map(int,sql(query).split())))
 
 def audit(id, directory):
-    award_kinds = json.loads((directory/'parameters.json').read_text()).get('award_kinds',5)
+    params_file = directory/'parameters.json'
+    award_kinds = json.loads(params_file.read_text()).get('award_kinds',5) if params_file.exists() else 5
     # 导出关联ID，随后逐项与所有 HTTP 样本核对，不能只比较总量。
     data=sql(orders_query(id)+';')
-    (directory/'orders.tsv').write_text('user\tactivity\torder\ttake\taward\tstockState\tmqState\tgrantState\tdoneMs\tcreatedMs\tstockDoneMs\tgrantDoneMs\n'+data)
-    take_query=f'SELECT u_id,take_id,CONVERT(request_id USING utf8mb4) AS request_id,state FROM lottery.draw_participation WHERE activity_id={id}'
-    (directory/'takes.tsv').write_text('user\ttake\trequest\tstate\n'+sql(take_query+';'))
-    (directory/'ledger.tsv').write_text('order\tuser\taward\n'+sql(f'SELECT order_id,u_id,award_id FROM lottery.award_stock_settlement WHERE activity_id={id};'))
+    (directory/'orders.tsv').write_text('user\tactivity\torder\ttake\taward\tstockState\tmqState\tgrantState\tdoneMs\tcreatedMs\tgrantDoneMs\n'+data)
+    take_query=f'SELECT u_id,take_id,CONVERT(request_id USING utf8mb4) AS request_id FROM lottery.draw_participation WHERE activity_id={id}'
+    (directory/'takes.tsv').write_text('user\ttake\trequest\n'+sql(take_query+';'))
     queries=[
         ('quota', f'SELECT COUNT(*),COALESCE(SUM(total_count-left_count),0),COALESCE(SUM(left_count<0),0) FROM lottery.user_activity_quota WHERE activity_id={id}'),
-        ('takes', f'SELECT COUNT(*),SUM(state=0),COUNT(*)-COUNT(DISTINCT take_id) FROM ({take_query}) t'),
+        ('takes', f'SELECT COUNT(*),COUNT(*)-COUNT(DISTINCT take_id) FROM ({take_query}) t'),
         ('duplicateOrders',f'SELECT COUNT(*)-COUNT(DISTINCT order_id),COUNT(*)-COUNT(DISTINCT take_id) FROM ({orders_query(id)}) o'),
-        ('stock',f'''SELECT p.award_id,p.award_count,CASE WHEN p.stock_bucket_count=0 THEN p.award_surplus_count ELSE (SELECT SUM(b.remaining_count) FROM lottery.award_stock_bucket b WHERE b.activity_id=p.activity_id AND b.award_id=p.award_id) END FROM lottery.activity_prize p WHERE p.activity_id={id} ORDER BY p.award_id'''),
-        ('bucketLayout',f'''SELECT p.award_id,p.stock_bucket_count,COUNT(b.bucket_id),COALESCE(SUM(b.initial_count),0),COALESCE(SUM(b.remaining_count),0),p.award_surplus_count FROM lottery.activity_prize p LEFT JOIN lottery.award_stock_bucket b ON b.activity_id=p.activity_id AND b.award_id=p.award_id WHERE p.activity_id={id} GROUP BY p.activity_id,p.award_id,p.stock_bucket_count,p.award_surplus_count ORDER BY p.award_id'''),
-        ('ledger',f'SELECT award_id,COUNT(*) FROM lottery.award_stock_settlement WHERE activity_id={id} GROUP BY award_id'),
+        ('stock',f'SELECT award_id,award_count,award_surplus_count FROM lottery.activity_prize WHERE activity_id={id} ORDER BY award_id'),
         ('activity',f'SELECT state,take_count FROM lottery.activity WHERE activity_id={id}'),
     ]
     result={name:sql(query+';').strip() for name,query in queries}
     result['pending']=snapshot(id)
     result['redisAwards']={f'p{id}_{i}':redis('GET',f'lottery_activity_prize_stock_count_{id}_p{id}_{i}').strip() for i in range(award_kinds)}
-    # 每轮额外核对 Redis 中没有本活动残留的预扣。索引成员包含订单、参与和活动号。
-    pending_reservations = redis('ZRANGE', 'lottery_stock_reservations', '0', '-1').splitlines()
-    result['pendingReservations'] = sum(marker.split(':', 3)[2] == str(id)
-                                        for marker in pending_reservations if marker)
+    result['walRemaining'] = int(redis('HLEN', 'lottery_fast_wal').strip() or 0)
     result['rocketmq']=http('/__perf/lag')
     write(directory/'audit.json',result)
     return result
@@ -129,9 +123,6 @@ def run(args):
     prefix=args.name.replace('-','')[:12]+'_'
     setup=http('/__perf/setup',dict(id=args.id,stock=args.stock,quota=args.quota,users=1 if args.single_user else args.users,prefix=prefix,awardStock=args.award_stock,awardKinds=args.award_kinds,awardRate=f'{1/args.award_kinds:.8f}'))
     write(directory/'setup.json',setup)
-    configured=sql(f'SELECT DISTINCT stock_bucket_count FROM lottery.activity_prize WHERE activity_id={args.id};').strip()
-    if configured!=str(args.stock_buckets):
-        raise RuntimeError(f'奖品库存模式不匹配：数据库={configured} 预期={args.stock_buckets}; 检查启动器 --lottery.stock.bucket-count')
     (directory/'initial-stock.tsv').write_text(sql(f'SELECT award_id,award_count,award_surplus_count FROM lottery.activity_prize WHERE activity_id={args.id} ORDER BY award_id;'))
     write(directory/'initial-redis.json',{'awards':{f'p{args.id}_{i}':redis('GET',f'lottery_activity_prize_stock_count_{args.id}_p{args.id}_{i}').strip() for i in range(args.award_kinds)}})
     write(directory/'parameters.json',vars(args))
@@ -170,11 +161,13 @@ def run(args):
         deadline=ended+args.drain_timeout
         drain=[]
         while True:
-            current=snapshot(args.id)
+            # 严格按上游→下游顺序采样（Redis WAL → RocketMQ Lag → MySQL 状态），避免先读到旧的 0 积压后再看到 WAL 归零。
+            wal_remaining=int(redis('HLEN','lottery_fast_wal').strip() or 0)
             lag=http('/__perf/lag')
-            drain.append({'time':int(time.time()*1000), **current, 'lag':lag})
-            if not current['stockPending'] and not current['grantPending'] and all(
-                    values[1] == 0 and values[2] == 8 for values in lag.values()):
+            current=snapshot(args.id)
+            drain.append({'time':int(time.time()*1000), **current, 'walRemaining':wal_remaining, 'lag':lag})
+            if wal_remaining == 0 and all(
+                    values[1] == 0 and values[2] == 8 for values in lag.values()) and not current['stockPending'] and not current['grantPending']:
                 break
             if current['blocked'] or time.time()>deadline:
                 write(directory/'drain.json',{'seconds':time.time()-ended,'samples':drain,'timeout':True})
@@ -206,7 +199,6 @@ if __name__=='__main__':
     p.add_argument('--target-rps',type=float,default=0)
     p.add_argument('--ramp',type=int,default=5)
     p.add_argument('--award-kinds',type=int,default=5,help='奖池奖品种类数，取1、5、50等精确等概率场景')
-    p.add_argument('--stock-buckets',type=int,default=0,help='验证启动器实际创建的桶数；0=原单行库存')
     p.add_argument('--quota',type=int,default=10)
     p.add_argument('--single-user',action='store_true')
     p.add_argument('--slow-ms',type=int,default=0)

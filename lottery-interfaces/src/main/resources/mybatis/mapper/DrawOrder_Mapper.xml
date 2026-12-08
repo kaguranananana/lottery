@@ -20,40 +20,20 @@
         <result column="update_time" property="updateTime"/>
     </resultMap>
 
-    <select id="hasOrderForTake" resultType="boolean">
-        SELECT EXISTS (SELECT 1 FROM draw_order WHERE order_id=#{orderId} AND take_id=#{takeId})
-    </select>
-
-    <insert id="insert" parameterType="com.anontokyo.lottery.infrastructure.po.DrawOrder">
+    <insert id="insertSettled" parameterType="com.anontokyo.lottery.infrastructure.po.DrawOrder">
         INSERT INTO draw_order
         (u_id, activity_id, order_id, take_id,
          award_fulfillment_status, award_id, award_type,
-         award_name, award_content, fulfillment_event_status, stock_settlement_event_status, stock_retry_at, create_time, update_time)
+         award_name, award_content, fulfillment_event_status, stock_settlement_event_status,
+         fulfillment_retry_at, create_time, update_time)
         VALUES
-        (#{uId},#{activityId},#{orderId},#{takeId},
-         #{awardFulfillmentStatus},#{awardId},#{awardType},
-         #{awardName},#{awardContent},#{fulfillmentEventStatus},#{stockSettlementEventStatus},
-         <!-- 首发由事务消息负责。预留十分钟后的对账义务，覆盖 Broker 到期丢弃和消费进入死信。 -->
-         CASE WHEN #{stockSettlementEventStatus}=0 THEN TIMESTAMPADD(MINUTE,10,NOW(3)) ELSE NULL END, NOW(3), NOW())
+        (#{uId}, #{activityId}, #{orderId}, #{takeId},
+         #{awardFulfillmentStatus}, #{awardId}, #{awardType},
+         #{awardName}, #{awardContent}, #{fulfillmentEventStatus}, #{stockSettlementEventStatus},
+         CASE WHEN #{stockSettlementEventStatus} = 1 THEN TIMESTAMPADD(SECOND, 5, NOW(3)) ELSE NULL END,
+         NOW(3), NOW())
     </insert>
 
-    <insert id="insertBatchSettledIgnore">
-        INSERT IGNORE INTO draw_order
-        (u_id, activity_id, order_id, take_id,
-         award_fulfillment_status, award_id, award_type,
-         award_name, award_content, fulfillment_event_status, stock_settlement_event_status,
-         stock_retry_at, stock_settled_at, fulfillment_retry_at, create_time, update_time)
-        VALUES
-        <foreach collection="rows" item="row" separator=",">
-            (#{row.uId}, #{row.activityId}, #{row.orderId}, #{row.takeId},
-             #{row.awardFulfillmentStatus}, #{row.awardId}, #{row.awardType},
-             #{row.awardName}, #{row.awardContent}, #{row.fulfillmentEventStatus}, #{row.stockSettlementEventStatus},
-             NULL,
-             CASE WHEN #{row.stockSettlementEventStatus} = 1 THEN NOW(3) ELSE NULL END,
-             CASE WHEN #{row.stockSettlementEventStatus} = 1 THEN TIMESTAMPADD(SECOND, 5, NOW(3)) ELSE NULL END,
-             NOW(3), NOW())
-        </foreach>
-    </insert>
     <update id="markUserAwardGranted">
         UPDATE draw_order SET award_fulfillment_status = #{awardFulfillmentStatus}, fulfilled_at = NOW(3),
             fulfillment_event_status = 1, fulfillment_retry_at = NULL, update_time = NOW()
@@ -61,28 +41,12 @@
           AND stock_settlement_event_status = 1
           AND COALESCE(award_fulfillment_status,0) != #{awardFulfillmentStatus}
     </update>
+
     <update id="updateFulfillmentEventStatus">
         <!-- 只有实际发奖事实能将事件推进为完成。 -->
         UPDATE draw_order SET fulfillment_event_status = 1, update_time = NOW(), fulfillment_retry_at = NULL
         WHERE u_id = #{uId} AND order_id = #{orderId}
           AND #{fulfillmentEventStatus}=1 AND award_fulfillment_status=1 AND fulfillment_event_status=0
-    </update>
-    <update id="completeStockSettlement">
-        <!-- 只有已提交的 TX3 账本才能推进订单，并在同一更新中登记发奖义务。 -->
-        UPDATE draw_order o SET stock_settlement_event_status = 1, update_time = NOW(), stock_retry_at = NULL,
-            stock_settled_at = NOW(3),
-            fulfillment_retry_at = CASE WHEN COALESCE(award_fulfillment_status,0) != 1
-                THEN TIMESTAMPADD(SECOND,5,NOW(3)) ELSE NULL END
-        WHERE o.u_id = #{uId} AND o.order_id = #{orderId} AND o.stock_settlement_event_status = 0
-          AND EXISTS (SELECT 1 FROM award_stock_settlement s
-                      WHERE s.order_id = o.order_id AND s.u_id = o.u_id
-                        AND s.activity_id = o.activity_id AND s.award_id = o.award_id)
-    </update>
-    <update id="markStockSettlementFailed">
-        <!-- 库存分歧由人工核对库存和账本后释放。 -->
-        UPDATE draw_order SET stock_settlement_event_status = 4, stock_retry_at = NULL, update_time = NOW()
-        WHERE u_id = #{uId} AND order_id = #{orderId}
-          AND stock_settlement_event_status=0
     </update>
 
     <select id="queryDrawOrderByOrderId"
@@ -97,44 +61,21 @@
           AND order_id = #{orderId}
         LIMIT 1
     </select>
+
     <select id="queryDrawOrderByTakeId"
             parameterType="com.anontokyo.lottery.infrastructure.po.DrawOrder"
             resultMap="drawOrderRowMap">
         SELECT id, u_id, activity_id, order_id, take_id,
                fulfilled_at, award_fulfillment_status, award_id, award_type,
-               award_name, award_content, fulfillment_event_status, stock_settlement_event_status, create_time, update_time
+               award_name, award_content, fulfillment_event_status, stock_settlement_event_status,
+               create_time, update_time
         FROM draw_order
         WHERE u_id = #{uId}
           AND take_id = #{takeId}
         ORDER BY id DESC
         LIMIT 1
     </select>
-    <sql id="retryAt">
-        <choose>
-            <when test="kind.name() == 'STOCK'">stock_retry_at</when>
-            <otherwise>fulfillment_retry_at</otherwise>
-        </choose>
-    </sql>
-    <sql id="eventState">
-        <choose>
-            <when test="kind.name() == 'STOCK'">stock_settlement_event_status</when>
-            <otherwise>fulfillment_event_status</otherwise>
-        </choose>
-    </sql>
-    <sql id="canDispatch">
-        <include refid="eventState"/>=0
-        <if test="kind.name() == 'FULFILLMENT'">
-            AND stock_settlement_event_status = 1 AND COALESCE(award_fulfillment_status,0) != 1
-        </if>
-    </sql>
 
-    <select id="scanStockSettlementEventStatus" resultMap="drawOrderRowMap">
-        SELECT u_id, order_id, activity_id, take_id, award_id
-        FROM draw_order
-        WHERE stock_retry_at &lt;= NOW(3) AND stock_settlement_event_status=0
-        ORDER BY stock_retry_at, order_id
-        LIMIT #{limit}
-    </select>
     <select id="scanFulfillmentEventStatus" resultMap="drawOrderRowMap">
         SELECT u_id, order_id, take_id, award_id, award_type, award_name, award_content
         FROM draw_order
@@ -144,12 +85,14 @@
         LIMIT #{limit}
     </select>
 
-    <update id="claimOutbox">
-        <!-- 仅领取到期且未完成的义务；并发扫描只有一个能推进时间。 -->
+    <update id="claimFulfillmentOutbox">
         UPDATE draw_order
-        SET <include refid="retryAt"/> = TIMESTAMPADD(SECOND,#{leaseSeconds},NOW(3))
-        WHERE order_id = #{orderId} AND <include refid="canDispatch"/>
-          AND <include refid="retryAt"/> &lt;= NOW(3)
+        SET fulfillment_retry_at = TIMESTAMPADD(SECOND,#{leaseSeconds},NOW(3))
+        WHERE order_id = #{orderId}
+          AND fulfillment_event_status = 0
+          AND stock_settlement_event_status = 1
+          AND COALESCE(award_fulfillment_status,0) != 1
+          AND fulfillment_retry_at &lt;= NOW(3)
     </update>
 
 </mapper>

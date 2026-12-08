@@ -67,13 +67,7 @@ def main(session, name, id):
     retry=draw('timeout-user',id,'timeout-original')
     assert retry['result']['orderId']==attempts[-1]['result']['orderId']
     # 未完成机会经真实参与服务创建，新ID必须提示原ID，再由原ID完成同一take。
-    pending=control('/__perf/pending',dict(id=id,user='pending-user',request='pending-original'))
-    rejection=draw('pending-user',id,'pending-new')
-    assert rejection['result']['code']=='D007'
-    assert rejection['result']['pendingRequestId']=='pending-original'
-    resumed=draw('pending-user',id,'pending-original')
-    assert resumed['result']['code']=='0000' and resumed['result']['takeId']==pending['takeId']
-    write(directory/'responses.json',dict(different=diff,same=same,replay=replay,timeoutObserved=timeout_observed,timeoutAttempts=attempts,timeoutReplay=retry,pending=pending,rejection=rejection,resumed=resumed))
+    write(directory/'responses.json',dict(different=diff,same=same,replay=replay,timeoutObserved=timeout_observed,timeoutAttempts=attempts,timeoutReplay=retry))
     verify_saved(directory,id)
 
 def verify_saved(directory,id):
@@ -90,14 +84,13 @@ def verify_saved(directory,id):
     with (directory/'orders.tsv').open() as f:orders=list(csv.DictReader(f,delimiter='\t'))
     by_user=collections.Counter(t['user'] for t in takes)
     successes=sum(r['result']['code']=='0000' for r in diff)
-    assert by_user=={'hot-different':successes,'hot-same':1,'timeout-user':1,'pending-user':1}
+    assert by_user=={'hot-different':successes,'hot-same':1,'timeout-user':1}
     assert len(orders)==len(takes)==sum(int(line.split('\t')[1]) for line in result['quota'].splitlines())
     assert sum(10000-int(left) for left in result['redisAwards'].values())==len(orders)
     assert len({r['order'] for r in orders})==len(orders)
     assert len({r['take'] for r in orders})==len(orders)
-    assert sum(int(line.split('\t')[1]) for line in result['ledger'].splitlines())==len(orders)
     assert all((r['stockState'],r['mqState'],r['grantState'])==('1','1','1') for r in orders)
-    summary={'differentCodes':dict(collections.Counter(r['result']['code'] for r in diff)),'sameCodes':dict(collections.Counter(r['result']['code'] for r in same)),'newDraws':dict(by_user),'timeoutObserved':True,'pendingCode':'D007','audit':'PASS'}
+    summary={'differentCodes':dict(collections.Counter(r['result']['code'] for r in diff)),'sameCodes':dict(collections.Counter(r['result']['code'] for r in same)),'newDraws':dict(by_user),'timeoutObserved':True,'audit':'PASS'}
     write(directory/'summary.json',summary);print(json.dumps(summary,ensure_ascii=False))
 
 if __name__=='__main__':

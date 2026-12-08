@@ -36,7 +36,7 @@ import static org.junit.Assert.*;
 @RunWith(SpringRunner.class)
 @ActiveProfiles("mq-e2e")
 @SpringBootTest(classes = LotteryApplication.class, webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
-        properties = {"server.address=127.0.0.1", "lottery.draw.local-demo-enabled=true", "lottery.stock.bucket-count=8"})
+        properties = {"server.address=127.0.0.1", "lottery.draw.local-demo-enabled=true"})
 @DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_CLASS)
 public class DemoAccountsManualIT {
     @Autowired private IActivityDeploy deploy;
@@ -90,7 +90,6 @@ public class DemoAccountsManualIT {
         assertEquals(0, count("SELECT COUNT(*) FROM user_activity_quota WHERE activity_id IN (?, ?)", first, second));
         assertEquals(0, count("SELECT COUNT(*) FROM draw_participation WHERE activity_id IN (?, ?)", first, second));
         assertEquals(0, count("SELECT COUNT(*) FROM draw_order WHERE activity_id IN (?, ?)", first, second));
-        assertEquals(0, count("SELECT COUNT(*) FROM award_stock_settlement WHERE activity_id IN (?, ?)", first, second));
         assertEquals(20, count("SELECT SUM(award_surplus_count) FROM activity_prize WHERE activity_id IN (?, ?)", first, second));
         assertEquals("10", redis.opsForValue().get(Constants.RedisKey.KEY_LOTTERY_ACTIVITY_PRIZE_STOCK_COUNT(first, "prize-" + first)));
         assertEquals("10", redis.opsForValue().get(Constants.RedisKey.KEY_LOTTERY_ACTIVITY_PRIZE_STOCK_COUNT(second, "prize-" + second)));
@@ -116,22 +115,21 @@ public class DemoAccountsManualIT {
         assertEquals(resultA.path("takeId"), replay.path("takeId"));
         assertEquals(resultA.path("orderId"), replay.path("orderId"));
         assertQuota(first, sessionA, "demo-a", 1, 1, 0);
-        assertEquals(2, count("SELECT COUNT(*) FROM draw_participation WHERE activity_id=?", first));
-        assertEquals(2, count("SELECT COUNT(*) FROM draw_order WHERE activity_id=?", first));
 
-        // 实际发奖完成并写入唯一结算账本，检查重复抽奖没有多结算库存。
+        // 等待异步微批落库并完成发奖，核对重复抽奖没有多扣库存或重复建单。
         long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(20);
         while (count("SELECT COUNT(*) FROM draw_order WHERE activity_id=? AND fulfilled_at IS NOT NULL", first) < 2
                 && System.nanoTime() < deadline) {
             Thread.sleep(100);
         }
+        assertEquals(2, count("SELECT COUNT(*) FROM draw_participation WHERE activity_id=?", first));
+        assertEquals(2, count("SELECT COUNT(*) FROM draw_order WHERE activity_id=?", first));
         assertEquals(2, count("SELECT COUNT(*) FROM draw_order WHERE activity_id=? AND fulfilled_at IS NOT NULL", first));
-        assertEquals(2, count("SELECT COUNT(*) FROM award_stock_settlement WHERE activity_id=?", first));
-        assertEquals(8, count("SELECT SUM(remaining_count) FROM award_stock_bucket WHERE activity_id=?", first));
+        assertEquals(8, count("SELECT award_surplus_count FROM activity_prize WHERE activity_id=?", first));
     }
 
     private List<Long> activityState(long id) {
-        return jdbc.queryForList("SELECT remaining_count FROM award_stock_bucket WHERE activity_id=? ORDER BY award_id,bucket_id",
+        return jdbc.queryForList("SELECT award_surplus_count FROM activity_prize WHERE activity_id=? ORDER BY award_id",
                 Long.class, id);
     }
 

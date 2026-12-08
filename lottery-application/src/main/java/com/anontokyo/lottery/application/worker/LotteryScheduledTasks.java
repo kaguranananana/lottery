@@ -7,8 +7,6 @@ import com.anontokyo.lottery.domain.activity.model.vo.ActivityVO;
 import com.anontokyo.lottery.domain.activity.service.deploy.IActivityDeploy;
 import com.anontokyo.lottery.domain.activity.service.lifecycle.ActivityLifecycleService;
 import com.anontokyo.lottery.domain.award.model.vo.DrawBatchEvent;
-import com.anontokyo.lottery.domain.award.repository.IOrderRepository;
-import com.anontokyo.lottery.domain.award.repository.IOrderRepository.OutboxKind;
 import com.anontokyo.lottery.domain.draw.repository.IFastDrawGateway;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -25,17 +23,15 @@ public class LotteryScheduledTasks {
     private final IActivityDeploy activities;
     private final ActivityLifecycleService lifecycle;
     private final OutboxDispatcher outbox;
-    private final IOrderRepository orders;
     private final IFastDrawGateway fastDrawGateway;
     private final RocketMqProducer producer;
 
     public LotteryScheduledTasks(IActivityDeploy activities, ActivityLifecycleService lifecycle,
-                                 OutboxDispatcher outbox, IOrderRepository orders,
-                                 IFastDrawGateway fastDrawGateway, RocketMqProducer producer) {
+                                 OutboxDispatcher outbox, IFastDrawGateway fastDrawGateway,
+                                 RocketMqProducer producer) {
         this.activities = activities;
         this.lifecycle = lifecycle;
         this.outbox = outbox;
-        this.orders = orders;
         this.fastDrawGateway = fastDrawGateway;
         this.producer = producer;
     }
@@ -51,7 +47,6 @@ public class LotteryScheduledTasks {
                     if (ActivityState.READY.getCode().equals(activity.getState())) {
                         ActivityState target = activity.getEndDateTime().after(now)
                                 ? ActivityState.RUNNING : ActivityState.CLOSED;
-                        // 生命周期服务在行锁内复核时间并预热，不复制原状态机。
                         lifecycle.transition(activity.getActivityId(), ActivityState.READY, target);
                     } else if (!activity.getEndDateTime().after(now)) {
                         lifecycle.transition(activity.getActivityId(), ActivityState.RUNNING, ActivityState.CLOSED);
@@ -66,13 +61,7 @@ public class LotteryScheduledTasks {
     }
 
     @Scheduled(fixedDelayString = "${lottery.scheduling.stock-delay-ms:10000}")
-    public void recoverStock() {
-        outbox.recover(OutboxKind.STOCK);
-        orders.recoverStockReservations(100);
-        recoverFastDrawWal();
-    }
-
-    private void recoverFastDrawWal() {
+    public void recoverFastDrawWal() {
         List<DrawBatchEvent> expired = fastDrawGateway.scanExpiredWal(
                 System.currentTimeMillis() - WAL_RECOVERY_AGE_MS, 256);
         if (expired.isEmpty()) {
@@ -85,6 +74,6 @@ public class LotteryScheduledTasks {
 
     @Scheduled(fixedDelayString = "${lottery.scheduling.fulfillment-delay-ms:10000}")
     public void recoverFulfillment() {
-        outbox.recover(OutboxKind.FULFILLMENT);
+        outbox.recoverFulfillment();
     }
 }

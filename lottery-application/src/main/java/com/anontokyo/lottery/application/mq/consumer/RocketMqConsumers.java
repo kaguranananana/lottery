@@ -3,7 +3,6 @@ package com.anontokyo.lottery.application.mq.consumer;
 import com.alibaba.fastjson.JSON;
 import com.anontokyo.lottery.application.mq.producer.RocketMqProducer;
 import com.anontokyo.lottery.domain.award.model.vo.AwardFulfillmentEvent;
-import com.anontokyo.lottery.domain.award.model.vo.AwardStockSettlementVO;
 import com.anontokyo.lottery.domain.award.model.vo.DrawBatchCodec;
 import com.anontokyo.lottery.domain.award.model.vo.DrawBatchEvent;
 import org.apache.rocketmq.client.consumer.DefaultMQPushConsumer;
@@ -40,7 +39,7 @@ public class RocketMqConsumers {
             @Value("${lottery.rocketmq.nameserver}") String nameserver,
             @Value("${lottery.rocketmq.stock-group:lottery-stock}") String stockGroup,
             @Value("${lottery.rocketmq.fulfillment-group:lottery-fulfillment}") String awardGroup,
-            @Value("${lottery.rocketmq.consumer-threads:2}") int threads,
+            @Value("${lottery.rocketmq.consumer-threads:8}") int threads,
             @Value("${lottery.rocketmq.consume-batch-max-size:16}") int consumeBatchMaxSize,
             @Value("${lottery.rocketmq.consumers-auto-start:true}") boolean autoStart) {
         this.nameserver = nameserver;
@@ -77,36 +76,27 @@ public class RocketMqConsumers {
         DefaultMQPushConsumer client = baseConsumer(stockGroup, RocketMqProducer.STOCK_TOPIC);
         client.registerMessageListener((MessageListenerConcurrently) (messages, context) -> {
             List<DrawBatchEvent> mergedBatch = null;
-            List<AwardStockSettlementVO> singles = null;
             try {
                 for (MessageExt message : messages) {
                     String payloadType = message.getUserProperty(RocketMqProducer.PAYLOAD_TYPE_PROP);
-                    if (RocketMqProducer.TYPE_DRAW_BATCH.equals(payloadType)) {
-                        List<DrawBatchEvent> parsed = DrawBatchCodec.decodeDrawBatch(message.getBody());
-                        if (!parsed.isEmpty()) {
-                            if (mergedBatch == null) {
-                                mergedBatch = new ArrayList<>(parsed.size() * messages.size());
-                            }
-                            mergedBatch.addAll(parsed);
+                    if (!RocketMqProducer.TYPE_DRAW_BATCH.equals(payloadType)) {
+                        throw new IllegalStateException("不支持的库存消息类型 payloadType=" + payloadType
+                                + " msgId=" + message.getMsgId());
+                    }
+                    List<DrawBatchEvent> parsed = DrawBatchCodec.decodeDrawBatch(message.getBody());
+                    if (!parsed.isEmpty()) {
+                        if (mergedBatch == null) {
+                            mergedBatch = new ArrayList<>(parsed.size() * messages.size());
                         }
-                    } else {
-                        if (singles == null) {
-                            singles = new ArrayList<>(1);
-                        }
-                        singles.add(JSON.parseObject(message.getBody(), AwardStockSettlementVO.class));
+                        mergedBatch.addAll(parsed);
                     }
                 }
                 if (mergedBatch != null && !mergedBatch.isEmpty()) {
                     stock.onBatchMessage(mergedBatch);
                 }
-                if (singles != null) {
-                    for (AwardStockSettlementVO single : singles) {
-                        stock.onMessage(single);
-                    }
-                }
                 return ConsumeConcurrentlyStatus.CONSUME_SUCCESS;
             } catch (RuntimeException e) {
-                log.error("库存消息消费失败 count:{}", messages.size(), e);
+                log.error("库存批消息消费失败 count:{}", messages.size(), e);
                 return ConsumeConcurrentlyStatus.RECONSUME_LATER;
             }
         });

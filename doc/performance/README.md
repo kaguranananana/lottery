@@ -35,15 +35,9 @@ python3 doc/performance/semantics.py --session rocketmq-run
 # 压测前宿主机资源与 SQL 执行计划只读诊断（不启停容器）
 python3 doc/performance/preflight.py doc/performance/results/rocketmq-run/preflight-1
 python3 doc/performance/mysql_diagnosis.py doc/performance/results/rocketmq-run/mysql
-
-# RocketMQ 进程 SIGKILL 故障恢复演练
-python3 doc/performance/rocketmq_process_crash.py /tmp/lottery-crash-check 810013 810014
-
-# 独立库验证 V9 库存分桶前向迁移
-python3 doc/performance/verify_stock_migration.py
 ```
 
-采集项包括 JTL、MySQL digest、库存和发奖完成时间、RocketMQ 两组实际队列位点、Redis 与数据库终态逐 ID 对账。`0000` 为中奖下单成功，`D001` 为未中奖，`D006/D007` 为处理中/原请求未完成；HTTP 200 不等于业务成功。
+采集项包括 JTL、MySQL digest、订单落库与发奖完成时间、RocketMQ 两组实际队列位点、Redis WAL 与数据库终态逐 ID 对账。`0000` 为中奖，`D001` 为未中奖（含售罄），`0004` 为用户额度耗尽；HTTP 200 不等于业务成功。
 
 ## 停止与安全清理
 

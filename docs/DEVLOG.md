@@ -178,3 +178,19 @@
   - 真实中间件 6 项语义边界 E2E（同 `requestId` 5 次重放、售罄 `D001`、额度耗尽 `0004`、新用户自动建行、缺库存键报错 `0001`、不存在活动 `D010`）全部 PASS。
 - **验证与审查**：Java 8 `mvn clean test` 64/64 通过（含 `DrawBatchCodecTest`、`DrawRequestIdempotencyTest`、`CacheTransactionInvalidationTest`、`MqCallbackStateTest` 新增回归用例）；`git diff --check` 通过；经 Codex `--deep` 深度审查多轮收敛修复全部代码级 `[Important]`。
 - **回滚与切换边界**：无 Schema DDL，但切回 `main` 前必须先停写抽奖入口，待本分支消费者排空两类批消息、WAL 归零并完成 Redis/MySQL 库存与账本对账后再切回旧版（旧版仅解析单条 JSON）；生产部署须开启 Redis AOF + 主从持久化，存量运行中活动切入需停写导入历史额度与请求快照。
+
+## 2026-12-08 · 精简 6 表 Schema 并彻底清理 V9 退役代码
+
+- 按用户确认（选方案 A）彻底移除旧 V9 同步两阶段与补偿遗留包袱，使全仓代码与库表 100% 对齐当前热路径分片单 Lua + 微批异步落库架构：
+  - **数据库 Schema 精简为 6 张核心表**：更新 `docs/sql/lottery-schema.sql`，删除 `award_stock_settlement`（落库与扣库存已同事务，幂等由 `draw_participation` / `draw_order` 唯一键保证）、`award_stock_bucket` 与 `v_activity_prize_stock_balance`（批内聚合扣减后热点行更新已压缩三个数量级）；移除 `activity_prize.stock_bucket_count`、`draw_participation` 的 `state`/`unfinished_activity_id` 及两阶段索引、`draw_order` 的 `stock_retry_at`/`stock_settled_at`/`legacy_uuid` 与对应索引；删除 `docs/sql/V9__stock_buckets.sql` 与 `docs/stock-bucket-rollout.md`。
+  - **清理 23 个退役 V9 生产类与 Mapper**：删除 `IActivityPartake`/`ActivityPartakeImpl`/`PartakeResult`、`IAwardOrder`/`AwardOrderImpl`/`IStockOrderTransaction`/`AwardOrderReq`/`AwardOrderResult`/`AwardStockSettlementVO`、`IDrawExec`/`DrawExecutor`/`DrawReq`/`DrawResult`、`IActivityDrawProcessGuard`/`RedisActivityDrawProcessGuard`、`RedisStockReservations`、`StockBucketLayout`、`IAwardStockBucketDao`/`IAwardStockSettlementDao`、对应 PO 及两个 XML Mapper。
+  - **精简核心组件**：`RocketMqProducer` 改为纯 `DefaultMQProducer`；`OutboxDispatcher` 收敛为纯发奖 Outbox 投递与补偿；`LotteryScheduledTasks` 仅保留活动推进、超时 WAL 补投和发奖 Outbox 补偿；`OrderRepository` 在单事务内改为直接按 `(activityId, awardId)` 聚合升序扣减 `activity_prize.award_surplus_count`，并修复逐条降级时重复 `takeId` 误触发 `BLOCKED` 日志的隐患；精简 `Constants`、`RedisUtil`、`ActivityRepository`、`ActivityPrizeRepository`、`DrawParticipationRepository`、4 个 Mapper XML 与 `application.yml`。
+  - **同步更新测试、压测脚手架与现行规范**：移除 8 个仅覆盖退役 V9 类的测试与 2 个旧验证脚本；更新 `DrawHttpOwnershipTest`、`MqCallbackStateTest`、`DemoAccountsManualIT`、`FulfillmentEventStatusCasManualIT`、`DrawAdmissionRedisManualIT`、`verify.sh`、`PerfHarness`、`PerfTiming`、`run.py`/`analyze.py`/`mysql_diagnosis.py`/`semantics.py` 及 `docs/specs/` 全部现行规范与 `docs/architecture.md`。
+- **验证结果**：
+  - 单元与构建：Corretto Java 8 (`1.8.0_482`) 执行 `mvn clean test` 通过 49/49（0 失败/错误/跳过，含 `OrderRepositoryFallbackTest`、`ActiveSpecLinksTest` 与 `WebPersistenceBoundaryTest`）；`bash doc/performance/build.sh` 编译压测控制面通过；9 个压测/审计 Python 脚本 `py_compile` 及 `git diff --check` 通过。
+  - 纯 6 表隔离 Docker 真实压测与全量对账（MySQL 8.0.46 2CPU 双 1 + RocketMQ 5.3.4 2CPU `SYNC_FLUSH` + Redis 7.2.16，`start.sh` 4 核，5 奖品 100% 中奖，JMeter 5.6.3 客户端限 2 核）：
+    - `t64`（64 线程，25s）：HTTP **`6,973.4 RPS`**（末段 **`8,398.9 RPS`**，P50 `8ms` / P95 `14ms` / P99 `20ms`，0 错误），152,488 笔订单停压 **`4.77s`** 排空，端到端 `fulfillmentRps` **`6,449.1/s`**（`Innodb_rows_inserted=304,974` = 恰好 2 行/单），逐笔对账 PASS；
+    - `t256`（256 线程，30s）：HTTP **`9,753.1 RPS`**（末段 **`11,361.9 RPS`**，P50 `23ms` / P95 `42ms` / P99 `58ms`，0 错误），258,987 笔订单停压 **`10.35s`** 排空，端到端 `fulfillmentRps` **`6,224.7/s`**，逐笔对账 PASS；
+    - `semantics.py`：50 并发异请求 50/50 建单、50 并发同 `requestId` 全部 `0000` 返回同一参与/订单且仅扣 1 次额度与库存、1ms 客户端超时重放 PASS；
+    - `mysql_diagnosis.py`：累计 **411,527 笔**参与/订单/额度全量核对 0 偏差、0 负库存、0 死锁，发奖 Outbox 扫描命中 `idx_fulfillment_retry` 扫描 **0 行（0.011ms）**；收尾已停止应用并 `environment.py clean` 清空测试容器。
+- **回滚说明**：本改动仅针对实验分支测试库（无生产数据）；回退代码可 `git revert` 或切回 `5a1cde6` / `main`，若已启用 6 表库则需同时以目标版本 Schema 重建测试库（或恢复切换前备份）并清理/隔离 Redis 状态与 RocketMQ 批消息。

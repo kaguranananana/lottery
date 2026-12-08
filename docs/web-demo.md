@@ -24,7 +24,7 @@ bash doc/performance/build.sh
 bash doc/performance/start.sh /tmp/lottery-web-demo --lottery.draw.local-demo-enabled=true
 ```
 
-本功能不需要数据库迁移。若已有环境仍在 V8 Schema，启动当前库存分桶版本前应按 [V9 迁移说明](stock-bucket-rollout.md) 升级一次。
+本演示直接使用当前 6 表 Schema（[lottery-schema.sql](sql/lottery-schema.sql)），无需额外迁移。
 
 另开一个终端，创建两个独立奖池的活动。命令使用现有活动服务在启动活动时预热奖品库存。
 

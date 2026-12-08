@@ -105,41 +105,22 @@ public class PerfTiming {
     /** 业务阶段为包含式计时，不能把嵌套方法耗时直接相加。 */
     @Aspect
     public static class StageTiming {
-        @Around("execution(* com.anontokyo.lottery.infrastructure.repository.OrderRepository.saveDrawOrderWithTakeLock(..))")
-        public Object holdAfterCommit(ProceedingJoinPoint call) throws Throwable {
-            Object result = call.proceed();
-            // 此刻订单已提交，事务消息仍是 Half。只在故障演练启动器里暂停。
-            if (Boolean.getBoolean("lottery.perf.hold-after-commit")) {
-                new java.util.concurrent.CountDownLatch(1).await();
-            }
-            return result;
-        }
-
-        @Around("execution(* com.anontokyo.lottery.infrastructure.utils.RedisStockReservations.reserve(..))")
-        public Object holdAfterReserve(ProceedingJoinPoint call) throws Throwable {
-            Object result = call.proceed();
-            // 订单尚未 INSERT，持有 TX2 参与行锁。
-            if (Boolean.getBoolean("lottery.perf.hold-after-reserve")) {
-                new java.util.concurrent.CountDownLatch(1).await();
-            }
-            return result;
-        }
-
-        @Around("execution(* com.anontokyo.lottery.infrastructure.repository.DrawParticipationRepository.takeParticipation(..)) || "
-                + "execution(* com.anontokyo.lottery.infrastructure.repository.OrderRepository.saveDrawOrderWithTakeLock(..)) || "
-                + "execution(* com.anontokyo.lottery.infrastructure.repository.ActivityPrizeRepository.settleAwardStock(..)) || "
+        @Around("execution(* com.anontokyo.lottery.infrastructure.utils.RedisDrawGateway.executeBatch(..)) || "
+                + "execution(* com.anontokyo.lottery.infrastructure.repository.OrderRepository.persistDrawBatch(..)) || "
+                + "execution(* com.anontokyo.lottery.infrastructure.repository.OrderRepository.markUserAwardGrantedBatch(..)) || "
                 + "execution(* com.anontokyo.lottery.infrastructure.repository.OrderRepository.scan*(..)) || "
                 + "execution(* com.anontokyo.lottery.application.worker.LotteryScheduledTasks.*(..)) || "
-                + "execution(* com.anontokyo.lottery.application.mq.producer.RocketMqProducer.place(..)) || "
+                + "execution(* com.anontokyo.lottery.application.mq.producer.RocketMqProducer.send*(..)) || "
+                + "execution(* com.anontokyo.lottery.application.mq.consumer.*.onBatchMessage(..)) || "
                 + "execution(* com.anontokyo.lottery.application.mq.consumer.*.onMessage(..))")
         public Object time(ProceedingJoinPoint call) throws Throwable {
             String previous = ROLE.get();
             Object[] arguments = call.getArgs();
             // 消费阶段按实际业务监听器区分。
-            if (call.getSignature().getName().equals("onMessage")) {
+            if (call.getSignature().getName().equals("onMessage") || call.getSignature().getName().equals("onBatchMessage")) {
                 ROLE.set("consumer/" + call.getSignature().getDeclaringType().getSimpleName());
             } else if (call.getSignature().getDeclaringTypeName().endsWith("LotteryScheduledTasks")) {
-                // 扫描和该任务线程上的逐条投递 SQL 使用同一个任务阶段标签。
+                // 扫描和该任务线程上的投递 SQL 使用同一个任务阶段标签。
                 ROLE.set("job/" + call.getSignature().getName());
             }
             long start = System.nanoTime();

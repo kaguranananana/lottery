@@ -166,7 +166,7 @@ public class ActivityProcessImpl implements IActivityDrawProcess {
         if (drawParticipationRepository != null) {
             DrawParticipationVO existing = drawParticipationRepository.queryParticipationByRequestId(
                     req.getActivityId(), req.getuId(), req.getRequestId());
-            if (existing != null && Constants.TaskState.USED.getCode().equals(existing.getState())) {
+            if (existing != null) {
                 DrawOrderVO order = orderRepository.queryOrderByTakeId(req.getuId(), existing.getTakeId());
                 if (order == null) {
                     DrawProcessResult result = new DrawProcessResult(Constants.ResponseCode.LOSING_DRAW.getCode(),

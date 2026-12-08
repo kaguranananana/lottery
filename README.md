@@ -141,8 +141,7 @@ bash lottery-interfaces/src/test/resources/mq-e2e/verify.sh
 | 本地演示与测试账户 | [幸运转盘演示指南](docs/web-demo.md) |
 | 整体模块与业务链路 | [系统架构](docs/architecture.md) · [面试叙事](docs/interview-architecture.md) |
 | HTTP 接口与请求幂等恢复 | [HTTP 契约](docs/specs/http-contract.md) · [应用与消息](docs/specs/application-and-mq.md) |
-| 库存分桶、验证与回退 | [运维说明](docs/stock-bucket-rollout.md) · [分桶实验](docs/archive/reports/stock-bucket-closure-evidence-20261115.md) |
-| 新库初始化 | [完整 SQL Schema](docs/sql/lottery-schema.sql) · [演示种子数据](docs/sql/lottery-demo-seed.sql) |
+| 新库初始化 | [6 表 SQL Schema](docs/sql/lottery-schema.sql) · [演示种子数据](docs/sql/lottery-demo-seed.sql) |
 | 实验证据与压测复现 | [V9 实验证据索引](docs/archive/README.md) · [压测与复现](doc/performance/README.md) |
 
 ## 当前边界

@@ -30,10 +30,6 @@ spring:
     timeout: 5000
 
 lottery:
-  stock:
-    # 默认新建奖品采用 8 桶（设 LOTTERY_STOCK_BUCKET_COUNT=0 可回退旧模式）；必须先执行 V9__stock_buckets.sql。
-    # 已有活动库存模式存储在 MySQL，不受后续配置调整影响。
-    bucket-count: ${LOTTERY_STOCK_BUCKET_COUNT:8}
   scheduling:
     activity-delay-ms: 10000
     stock-delay-ms: 10000
@@ -63,8 +59,7 @@ lottery:
     fulfillment-group: ${LOTTERY_ROCKETMQ_FULFILLMENT_GROUP:lottery-fulfillment}
     consumer-threads: ${LOTTERY_ROCKETMQ_CONSUMER_THREADS:8}
   cache:
-    draw-inflight-redis-ttl-seconds: 3
-    # 活动奖池快照：唯一的两级缓存（Caffeine L1 + Redis L2），高频读、低变更。
+    # 活动奖池快照：Caffeine L1 + Redis L2 两级缓存，高频读、低变更。
     # 一致性边界：快照为短 TTL 最终一致，运营变更配置后需等 TTL 过期生效；不做广播失效。
     activity-prize-snapshot:
       local-expire-seconds: 60

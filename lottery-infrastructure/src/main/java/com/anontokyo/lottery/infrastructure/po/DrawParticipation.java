@@ -2,9 +2,6 @@ package com.anontokyo.lottery.infrastructure.po;
 
 import java.util.Date;
 
-/**
- * User take-activity order.
- */
 public class DrawParticipation {
 
     private Long id;
@@ -12,19 +9,9 @@ public class DrawParticipation {
     private Long takeId;
     private Long activityId;
     private Date participatedAt;
+    private String requestId;
     private Date createTime;
     private Date updateTime;
-    private Integer state;
-    /** 请求幂等号（UNIQUE 兜底） */
-    private String requestId;
-
-    public String getRequestId() {
-        return requestId;
-    }
-
-    public void setRequestId(String requestId) {
-        this.requestId = requestId;
-    }
 
     public Long getId() {
         return id;
@@ -66,6 +53,14 @@ public class DrawParticipation {
         this.participatedAt = participatedAt;
     }
 
+    public String getRequestId() {
+        return requestId;
+    }
+
+    public void setRequestId(String requestId) {
+        this.requestId = requestId;
+    }
+
     public Date getCreateTime() {
         return createTime;
     }
@@ -80,13 +75,5 @@ public class DrawParticipation {
 
     public void setUpdateTime(Date updateTime) {
         this.updateTime = updateTime;
-    }
-
-    public Integer getState() {
-        return state;
-    }
-
-    public void setState(Integer state) {
-        this.state = state;
     }
 }

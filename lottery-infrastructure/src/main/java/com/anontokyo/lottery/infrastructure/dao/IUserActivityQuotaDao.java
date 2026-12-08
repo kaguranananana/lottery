@@ -6,27 +6,11 @@ import org.apache.ibatis.annotations.Param;
 
 import java.util.List;
 
-/**
- * @description:
- * @author：anontokyo
- * @date: 2026/1/17
- */
 @Mapper
 public interface IUserActivityQuotaDao {
-    /**
-     * 查询用户领奖次数信息
-     * @param userActivityQuotaReq
-     * @return
-     */
-    UserActivityQuota queryUserActivityQuota(UserActivityQuota userActivityQuotaReq);
 
     /** 读取已有额度或活动初始额度，不写入额度行。 */
     UserActivityQuota queryEffectiveQuota(UserActivityQuota scope);
-
-    /** 在参与事务中初始化或锁定用户活动次数行。 */
-    void initializeCount(UserActivityQuota userActivityQuota);
-
-    int subtractionLeftCount(UserActivityQuota userActivityQuota);
 
     /** 批量聚合扣减已有用户的活动次数（纯行锁 UPDATE，无 Gap Lock）。 */
     int batchUpdateQuotaByCase(@Param("activityId") Long activityId,

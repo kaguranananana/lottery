@@ -12,7 +12,7 @@ from run import mysql_metrics, write
 def summarize_plans(directory: Path) -> dict:
     """从本次 MySQL 8 执行树提取实际行数和服务端耗时，原始计划保持原样。"""
     summary = {}
-    for name in ('scanFulfillmentEventStatus', 'scanStockSettlementEventStatus'):
+    for name in ('scanFulfillmentEventStatus',):
         runs = []
         for repeat in (1, 2, 3):
             tables = []
@@ -39,7 +39,7 @@ def diagnose(directory: Path) -> dict:
     directory.mkdir(parents=True, exist_ok=False)
     mapper = ET.parse(ROOT / 'lottery-interfaces/src/main/resources/mybatis/mapper/DrawOrder_Mapper.xml').getroot()
     queries = {}
-    for name, limit in (('scanFulfillmentEventStatus', 100), ('scanStockSettlementEventStatus', 200)):
+    for name, limit in (('scanFulfillmentEventStatus', 100),):
         # 直接提取生产 Mapper 的 SQL，避免手工复制导致诊断条件与业务不一致。
         element = mapper.find(f"select[@id='{name}']")
         queries[name] = ' '.join(''.join(element.itertext()).split()).replace('#{limit}', str(limit))
@@ -56,7 +56,7 @@ def diagnose(directory: Path) -> dict:
             for table in ('draw_participation', 'user_activity_quota')) + ';').strip(),
         'globalRows': sql(' UNION ALL '.join(
             f"SELECT '{table}',COUNT(*) FROM lottery.{table}"
-            for table in ('activity', 'activity_prize', 'award_stock_settlement')) + ';').strip(),
+            for table in ('activity', 'activity_prize')) + ';').strip(),
         'orderStates': sql(' UNION ALL '.join(
             f"SELECT '{table}',stock_settlement_event_status,fulfillment_event_status,award_fulfillment_status,COUNT(*) FROM {table} GROUP BY stock_settlement_event_status,fulfillment_event_status,award_fulfillment_status"
             for table in tables) + ';').strip(),
@@ -77,15 +77,12 @@ def diagnose(directory: Path) -> dict:
                 (directory / (stem + f'-analyze-{repeat}.txt')).write_text(sql('EXPLAIN ANALYZE ' + statement + ';'))
     summarize_plans(directory)
     union = ' UNION ALL '.join(f'SELECT * FROM {table}' for table in tables)
-    takes = 'SELECT u_id,activity_id,take_id,state FROM lottery.draw_participation'
-    # 这里只核对 MySQL 持久化事实；Redis 与 Kafka 未启动，不宣称完整业务审计通过。
+    takes = 'SELECT u_id,activity_id,take_id FROM lottery.draw_participation'
     audit = {
-        'scope': '全部现存 lottery MySQL 数据；不含 Redis/Kafka 审计',
+        'scope': '全部现存 lottery MySQL 数据；不含 Redis/RocketMQ 审计',
         'orders': sql(f'SELECT COUNT(*),COUNT(DISTINCT order_id),COUNT(DISTINCT take_id),SUM(stock_settlement_event_status<>1),SUM(fulfillment_event_status<>1 OR award_fulfillment_status<>1),SUM(stock_settlement_event_status=4) FROM ({union}) o;').strip(),
-        'takes': sql(f'SELECT COUNT(*),SUM(state=0),COUNT(*)-COUNT(DISTINCT take_id) FROM ({takes}) t;').strip(),
-        'ledger': sql('SELECT COUNT(*),COUNT(DISTINCT order_id) FROM lottery.award_stock_settlement;').strip(),
-        'ledgerMismatch': sql(f'SELECT COUNT(*) FROM ({union}) o LEFT JOIN lottery.award_stock_settlement l ON o.order_id=l.order_id WHERE l.order_id IS NULL OR o.u_id<>l.u_id OR o.award_id<>l.award_id OR o.activity_id<>l.activity_id;').strip(),
-        'takeMismatch': sql(f'SELECT COUNT(*) FROM ({union}) o LEFT JOIN ({takes}) t ON o.take_id=t.take_id WHERE t.take_id IS NULL OR o.u_id<>t.u_id OR o.activity_id<>t.activity_id OR t.state<>1;').strip(),
+        'takes': sql(f'SELECT COUNT(*),COUNT(*)-COUNT(DISTINCT take_id) FROM ({takes}) t;').strip(),
+        'takeMismatch': sql(f'SELECT COUNT(*) FROM ({union}) o LEFT JOIN ({takes}) t ON o.take_id=t.take_id WHERE t.take_id IS NULL OR o.u_id<>t.u_id OR o.activity_id<>t.activity_id;').strip(),
         'negativeStock': sql('SELECT COUNT(*) FROM lottery.activity_prize WHERE award_surplus_count<0;').strip(),
         'quota': sql('SELECT SUM(total_count-left_count),SUM(left_count<0) FROM lottery.user_activity_quota;').strip(),
         'ordersUnchangedDuringDiagnosis': sql(counts + ';').strip() == data['orderRows'],

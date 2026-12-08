@@ -3,6 +3,7 @@ package com.anontokyo.lottery.test.web;
 import com.anontokyo.lottery.application.process.draw.IActivityDrawProcess;
 import com.anontokyo.lottery.application.process.draw.res.DrawProcessResult;
 import com.anontokyo.lottery.common.Constants;
+import com.anontokyo.lottery.domain.draw.model.vo.DrawAwardInfo;
 import com.anontokyo.lottery.interfaces.web.DrawAdmission;
 import com.anontokyo.lottery.interfaces.web.DrawIdentity;
 import com.anontokyo.lottery.interfaces.web.LotteryController;
@@ -18,7 +19,7 @@ import static org.mockito.Mockito.*;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
-/** 验证 HTTP 归属字段、参数校验与未知结果下的请求号回显。 */
+/** 验证 HTTP 归属字段、参数校验、准入限流与未知结果下的请求号回显。 */
 public class DrawHttpOwnershipTest {
     private IActivityDrawProcess process;
     private MockMvc mvc;
@@ -38,22 +39,27 @@ public class DrawHttpOwnershipTest {
     }
 
     @Test
-    public void blockedBReturnsAThroughSeparateRecoveryField() throws Exception {
-        DrawProcessResult blocked = new DrawProcessResult(Constants.ResponseCode.UNFINISHED_DRAW.getCode(), "存在未完成抽奖");
-        blocked.setPendingRequestId("A");
-        when(process.doDrawProcess(any())).thenReturn(blocked);
+    public void winResultEchoesRequestIdTakeIdAndOrderId() throws Exception {
+        DrawAwardInfo award = new DrawAwardInfo("3", 3, "优惠券", "30元");
+        DrawProcessResult win = new DrawProcessResult(Constants.ResponseCode.SUCCESS.getCode(), "成功", award);
+        win.setTakeId(101L);
+        win.setOrderId(202L);
+        when(process.doDrawProcess(any())).thenReturn(win);
         mvc.perform(post("/api/v1/draw").principal(() -> "u1").contentType(MediaType.APPLICATION_JSON)
-                .content("{\"userId\":\"u1\",\"activityId\":1,\"requestId\":\"B\"}"))
+                .content("{\"userId\":\"u1\",\"activityId\":1,\"requestId\":\"req-win\"}"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.code").value("D007"))
-                .andExpect(jsonPath("$.requestId").value("B"))
-                .andExpect(jsonPath("$.pendingRequestId").value("A"))
-                .andExpect(jsonPath("$.takeId").doesNotExist());
+                .andExpect(jsonPath("$.code").value("0000"))
+                .andExpect(jsonPath("$.win").value(true))
+                .andExpect(jsonPath("$.requestId").value("req-win"))
+                .andExpect(jsonPath("$.takeId").value(101))
+                .andExpect(jsonPath("$.orderId").value(202))
+                .andExpect(jsonPath("$.award.awardId").value("3"));
+        verify(admission).release();
     }
 
     @Test
     public void unknownResultRetainsOriginalRequestId() throws Exception {
-        when(process.doDrawProcess(any())).thenThrow(new IllegalStateException("database unavailable"));
+        when(process.doDrawProcess(any())).thenThrow(new IllegalStateException("redis unavailable"));
         mvc.perform(post("/api/v1/draw").principal(() -> "u1").contentType(MediaType.APPLICATION_JSON)
                 .content("{\"userId\":\"u1\",\"activityId\":1,\"requestId\":\"A\"}"))
                 .andExpect(status().isOk())
