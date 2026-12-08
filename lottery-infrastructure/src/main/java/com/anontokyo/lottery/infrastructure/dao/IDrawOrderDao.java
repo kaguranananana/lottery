@@ -22,6 +22,8 @@ public interface IDrawOrderDao {
 
     void insert(DrawOrder drawOrderRow);
 
+    int insertBatchSettledIgnore(@Param("rows") List<DrawOrder> rows);
+
     /**
      * 按订单唯一ID查询用户领奖单。
      */

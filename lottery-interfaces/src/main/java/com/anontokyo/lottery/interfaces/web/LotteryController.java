@@ -32,7 +32,6 @@ import java.util.Map;
  */
 @RestController
 @RequestMapping("/api/v1")
-@Validated
 public class LotteryController {
 
     private final Logger logger = LoggerFactory.getLogger(LotteryController.class);

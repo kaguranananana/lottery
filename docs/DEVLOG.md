@@ -162,3 +162,19 @@
 - 拍平 `ActivityPartakeSupport` → `BaseActivityPartake` → `ActivityPartakeImpl` 三层继承为单一 `ActivityPartakeImpl`（保留 `IActivityPartake` 接口与全部行为契约）；移除 3 个 `pom.xml` 中仅为单行判空引入的 `commons-lang3`，移除 `lottery-domain/pom.xml` 多余的 `spring-boot-starter-data-redis` 与 `jackson-databind`，并将 `hutool-all` 替换为轻量 `hutool-core`。
 - 同步更新 `docs/specs/project-context.md`、`docs/specs/domain-rules.md`、`docs/specs/testing-and-quality.md`。
 - 实际验证：Corretto Java 8（`1.8.0_482`）执行 `mvn clean package` 通过 55/55 默认单测（0 失败/错误/跳过，含所有 `*ManualIT` 测试编译与 `ActiveSpecLinksTest`）、`git diff --check` 通过。本轮不涉及数据库结构变更，未重跑外部中间件集成测试。
+
+## 2026-12-08 · 新分支路线 B 性能优化（Redis 单 Lua + RocketMQ 微批 + JDBC 批量落库）
+
+- 在独立分支 `perf/redis-lua-async-batch` 实施热路径与异步持久化重构（无 Schema DDL 变更）：
+  - **两级缓存与 HTTP 入口瘦身**：`TwoLevelCacheService` 为活动配置新增 Caffeine L1 缓存并以原子版本号防止活动关闭后并发旧读回填；`ActivityPrizeRepository`/`OrderRepository` 缓存不可变的 `stock_bucket_count`；`LotteryController` 移除类级冗余 `@Validated`（保留入参 `@Validated`），`application.yml` 解除 Tomcat `max-keep-alive-requests` 100 次断连上限并开启 `rewriteBatchedStatements=true`。
+  - **热路径 Redis 分片单 Lua + WAL**：新增 `IFastDrawGateway` / `RedisDrawGateway`、`DrawBatchCoordinator` 与长度前缀无损编解码 `DrawBatchCodec`；将 `lottery_fast_req_*` 拆 32 分片、`lottery_fast_quota_*` 拆 16 分片消除大 Hash rehash 卡顿；批内库存聚合 `DECRBY` 并单条 `HSET` 写 WAL（冻结奖品快照）；4 路并发聚合器执行 Lua 后立刻返回 HTTP，后台单通道按 1,024 条/包投递 RocketMQ。
+  - **消费端直连 JDBC 单事务批量落库**：`RocketMqConsumers` 兼容批/单消息并支持合并消费；`OrderRepository.persistDrawBatch` 在 `READ COMMITTED` 下直连 JDBC `PreparedStatement.addBatch()` 批量写入 `draw_participation`、`user_activity_quota`、`award_stock_settlement`、聚合扣减 `award_stock_bucket` 与 `draw_order`（遇唯一键冲突回滚过滤重试，库存不足降级逐条并标 `BLOCKED`）；`StockSettlementListener` 仅在 MySQL 批事务提交后再清理 Redis WAL 并批量触发发奖；`AwardFulfillmentListener` 单 SQL 批量更新发奖终态。
+  - **回放与恢复闭环**：`ActivityProcessImpl` 支持活动关闭/过期后按原 `requestId` 恢复已受理请求，`REPLAY_WIN` 先预读 WAL 冻结快照再查已落库订单（优先返回订单冻结快照与真实 `fulfilled_at`，消除消费提交并清理 WAL 间隙的竞态）；`TwoLevelCacheService.evictActivityCache` 先删 Redis L2 再递增版本戳并失效 L1，防止并发旧读回填；`LotteryScheduledTasks` 定时扫描超时 WAL 补投 RocketMQ。
+- **真实隔离栈前后对照（Apple M4，MySQL 8.0.46 2CPU 双 1 刷盘 + RocketMQ 5.3.4 2CPU `SYNC_FLUSH` + Redis 7.2.16，5 奖品 100% 中奖，逐笔全量对账）**：
+  - V9 基线（64t，空库，`start.sh` 4 核）：HTTP `698.1 RPS`（P50 `89.8ms` / P99 `146.6ms`），16,402 单排空 `19.07s`，端到端 `372.2/s`，对账 PASS。
+  - 优化后同条件空库（消费全开，`start.sh` 4 核，0 死锁 0 错误）：64t 达 **`11,163.6 RPS`（16.0x）**（P50 `5.3ms` / P99 `13.3ms`，201,019 单排空 `13.52s`，端到端 `5,997/s` = **16.1x**）；256t 达 **`20,693.3 RPS`（29.6x vs HTTP / 55.6x vs E2E）**（P50 `11.8ms` / P99 `23.1ms`，386,774 单排空 `43.41s`，端到端 `6,099/s` = **16.4x**）；587,793 笔全量对账 PASS。
+  - 入口峰值（256t，放开 `-XX:ActiveProcessorCount`，仅入口+Redis+MQ 投递）：**`36,013.5 RPS`**（P50 `6.8ms` / P99 `13.2ms`，**96.8x** vs V9 E2E 基线）。
+  - 边界观察：连续多轮累积 428MB 表数据超出 MySQL 默认 128MiB Buffer Pool 后，因容器换页拖慢至 64t `3,721 RPS` / 256t `5,128 RPS`（仍 0 死锁、全量对账 PASS）。
+  - 真实中间件 6 项语义边界 E2E（同 `requestId` 5 次重放、售罄 `D001`、额度耗尽 `0004`、新用户自动建行、缺库存键报错 `0001`、不存在活动 `D010`）全部 PASS。
+- **验证与审查**：Java 8 `mvn clean test` 64/64 通过（含 `DrawBatchCodecTest`、`DrawRequestIdempotencyTest`、`CacheTransactionInvalidationTest`、`MqCallbackStateTest` 新增回归用例）；`git diff --check` 通过；经 Codex `--deep` 深度审查多轮收敛修复全部代码级 `[Important]`。
+- **回滚与切换边界**：无 Schema DDL，但切回 `main` 前必须先停写抽奖入口，待本分支消费者排空两类批消息、WAL 归零并完成 Redis/MySQL 库存与账本对账后再切回旧版（旧版仅解析单条 JSON）；生产部署须开启 Redis AOF + 主从持久化，存量运行中活动切入需停写导入历史额度与请求快照。

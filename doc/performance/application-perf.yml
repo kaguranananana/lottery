@@ -7,7 +7,7 @@ server:
       enabled: true
 spring:
   datasource:
-    url: jdbc:mysql://127.0.0.1:13349/lottery?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=Asia/Shanghai&useLocalSessionState=true
+    url: jdbc:mysql://127.0.0.1:13349/lottery?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=Asia/Shanghai&useLocalSessionState=true&rewriteBatchedStatements=true
     password: perf-only
   redis:
     host: 127.0.0.1

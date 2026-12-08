@@ -36,6 +36,24 @@
          <!-- 首发由事务消息负责。预留十分钟后的对账义务，覆盖 Broker 到期丢弃和消费进入死信。 -->
          CASE WHEN #{stockSettlementEventStatus}=0 THEN TIMESTAMPADD(MINUTE,10,NOW(3)) ELSE NULL END, NOW(3), NOW())
     </insert>
+
+    <insert id="insertBatchSettledIgnore">
+        INSERT IGNORE INTO draw_order
+        (u_id, activity_id, order_id, take_id,
+         award_fulfillment_status, award_id, award_type,
+         award_name, award_content, fulfillment_event_status, stock_settlement_event_status,
+         stock_retry_at, stock_settled_at, fulfillment_retry_at, create_time, update_time)
+        VALUES
+        <foreach collection="rows" item="row" separator=",">
+            (#{row.uId}, #{row.activityId}, #{row.orderId}, #{row.takeId},
+             #{row.awardFulfillmentStatus}, #{row.awardId}, #{row.awardType},
+             #{row.awardName}, #{row.awardContent}, #{row.fulfillmentEventStatus}, #{row.stockSettlementEventStatus},
+             NULL,
+             CASE WHEN #{row.stockSettlementEventStatus} = 1 THEN NOW(3) ELSE NULL END,
+             CASE WHEN #{row.stockSettlementEventStatus} = 1 THEN TIMESTAMPADD(SECOND, 5, NOW(3)) ELSE NULL END,
+             NOW(3), NOW())
+        </foreach>
+    </insert>
     <update id="markUserAwardGranted">
         UPDATE draw_order SET award_fulfillment_status = #{awardFulfillmentStatus}, fulfilled_at = NOW(3),
             fulfillment_event_status = 1, fulfillment_retry_at = NULL, update_time = NOW()

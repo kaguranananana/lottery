@@ -14,6 +14,7 @@ import org.springframework.stereotype.Component;
 
 import javax.annotation.PreDestroy;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.RejectedExecutionException;
@@ -45,6 +46,14 @@ public class OutboxDispatcher {
 
     public void afterStockSettled(AwardFulfillmentEvent award) {
         offer(award.getOrderId(), () -> producer.sendAwardFulfillment(award));
+    }
+
+    public void afterStockSettledBatch(List<AwardFulfillmentEvent> awards) {
+        if (awards == null || awards.isEmpty()) {
+            return;
+        }
+        long firstId = awards.get(0).getOrderId();
+        offer(firstId, () -> producer.sendAwardFulfillmentBatch(awards));
     }
 
     public void recover(OutboxKind kind) {

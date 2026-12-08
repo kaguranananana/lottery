@@ -12,6 +12,7 @@ import org.springframework.stereotype.Component;
 
 import javax.annotation.PostConstruct;
 import javax.annotation.Resource;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -75,5 +76,21 @@ public class AwardFulfillmentListener {
         if (state != Constants.AwardState.SUCCESS) {
             throw new IllegalStateException("award fulfillment failed, order " + order.getOrderId() + ": " + state.getInfo());
         }
+    }
+
+    /** 批量发奖：校验奖品处理器注册后，通过单条 SQL 批量 CAS 推进所有订单发奖终态。 */
+    public void onBatchMessage(List<AwardFulfillmentEvent> events) {
+        if (events == null || events.isEmpty()) {
+            return;
+        }
+        List<Long> orderIds = new ArrayList<>(events.size());
+        for (AwardFulfillmentEvent event : events) {
+            if (event.getAwardType() == null || !handlerRegistry.containsKey(event.getAwardType())) {
+                throw new IllegalStateException("unsupported award type " + event.getAwardType()
+                        + ", order " + event.getOrderId());
+            }
+            orderIds.add(event.getOrderId());
+        }
+        orderRepository.markUserAwardGrantedBatch(orderIds);
     }
 }

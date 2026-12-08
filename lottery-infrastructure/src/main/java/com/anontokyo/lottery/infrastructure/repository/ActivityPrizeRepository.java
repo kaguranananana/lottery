@@ -24,6 +24,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 import javax.annotation.Resource;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * @description:
@@ -55,6 +56,7 @@ public class ActivityPrizeRepository implements IActivityPrizeRepository {
     private TwoLevelCacheService twoLevelCacheService;
 
     private final ActivityPrizeSnapshotFactory snapshotFactory = new ActivityPrizeSnapshotFactory();
+    private final ConcurrentHashMap<String, Integer> stockBucketCountCache = new ConcurrentHashMap<>();
 
     @Override
     public ActivityPrizeSnapshot queryActivityPrizeSnapshot(Long activityId) {
@@ -91,7 +93,7 @@ public class ActivityPrizeRepository implements IActivityPrizeRepository {
                 return true;
             }
 
-            Integer bucketCount = activityPrizeDao.queryStockBucketCount(settlement.getActivityId(), settlement.getAwardId());
+            Integer bucketCount = cachedStockBucketCount(settlement.getActivityId(), settlement.getAwardId());
             if (bucketCount == null) {
                 throw new IllegalStateException("missing activity prize for settlement order " + settlement.getOrderId());
             }
@@ -105,6 +107,20 @@ public class ActivityPrizeRepository implements IActivityPrizeRepository {
             return true;
         });
         return Boolean.TRUE.equals(settled);
+    }
+
+    /** 奖品分桶数持久化后不可变，本地缓存避免每次结算重复查库。 */
+    private Integer cachedStockBucketCount(Long activityId, String awardId) {
+        String key = activityId + "\u001f" + awardId;
+        Integer cached = stockBucketCountCache.get(key);
+        if (cached != null) {
+            return cached;
+        }
+        Integer queried = activityPrizeDao.queryStockBucketCount(activityId, awardId);
+        if (queried != null) {
+            stockBucketCountCache.put(key, queried);
+        }
+        return queried;
     }
 
     /** 按 orderId 均匀选择起始桶；目标桶耗尽时依次探测其他桶。 */

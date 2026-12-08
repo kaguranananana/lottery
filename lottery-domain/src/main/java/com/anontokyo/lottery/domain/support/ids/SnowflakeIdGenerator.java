@@ -29,7 +29,7 @@ public class SnowflakeIdGenerator implements IdGenerator {
     }
 
     @Override
-    public synchronized long nextId() {
+    public long nextId() {
         return snowflake.nextId();
     }
 }

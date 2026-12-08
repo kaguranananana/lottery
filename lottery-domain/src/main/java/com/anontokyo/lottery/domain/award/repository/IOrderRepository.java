@@ -1,6 +1,7 @@
 package com.anontokyo.lottery.domain.award.repository;
 
 import com.anontokyo.lottery.common.Constants;
+import com.anontokyo.lottery.domain.award.model.vo.DrawBatchEvent;
 import com.anontokyo.lottery.domain.award.model.vo.DrawOrderVO;
 import com.anontokyo.lottery.domain.award.model.vo.AwardFulfillmentEvent;
 
@@ -74,5 +75,16 @@ public interface IOrderRepository {
      * Whether stock settlement is already complete.
      */
     boolean isStockSettlementComplete(String uId, Long orderId);
+
+    /**
+     * 单事务批量持久化原子抽奖事件（参与记录、额度聚合扣减、结算账本、聚合扣库存、订单落库）。
+     * @return 本次实际完成结算并需要触发发奖的中奖事件列表
+     */
+    List<AwardFulfillmentEvent> persistDrawBatch(List<DrawBatchEvent> events);
+
+    /**
+     * 单条 SQL 批量 CAS 推进订单发奖终态。
+     */
+    int markUserAwardGrantedBatch(List<Long> orderIds);
 
 }

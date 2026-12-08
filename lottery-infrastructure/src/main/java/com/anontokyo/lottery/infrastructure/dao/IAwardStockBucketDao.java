@@ -11,4 +11,10 @@ public interface IAwardStockBucketDao {
     int deductOne(@Param("activityId") Long activityId,
                   @Param("awardId") String awardId,
                   @Param("bucketId") int bucketId);
+    int deductCount(@Param("activityId") Long activityId,
+                    @Param("awardId") String awardId,
+                    @Param("bucketId") int bucketId,
+                    @Param("delta") int delta);
+    List<AwardStockBucket> queryBucketsForUpdate(@Param("activityId") Long activityId,
+                                                 @Param("awardId") String awardId);
 }

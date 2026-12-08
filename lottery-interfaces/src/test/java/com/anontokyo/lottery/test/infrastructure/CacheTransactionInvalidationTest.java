@@ -64,4 +64,30 @@ public class CacheTransactionInvalidationTest {
         });
         verify(redis, never()).delStringKey("activity-probe");
     }
+
+    @Test
+    public void concurrentActivityEvictionPreventsStaleReadBackfillingLocalOrRedisCache() {
+        CacheConfigProperties.SingleLayerConfig cfg = new CacheConfigProperties.SingleLayerConfig(300L, 0L, 30L);
+        java.util.concurrent.atomic.AtomicReference<String> fakeRedis = new java.util.concurrent.atomic.AtomicReference<>();
+        when(redis.get("activity-race")).thenAnswer(inv -> fakeRedis.get());
+        doAnswer(inv -> {
+            fakeRedis.set(inv.getArgument(1));
+            return null;
+        }).when(redis).setWithExpire(eq("activity-race"), anyString(), anyLong());
+        doAnswer(inv -> {
+            fakeRedis.set(null);
+            return null;
+        }).when(redis).delStringKey("activity-race");
+
+        // 模拟 L1/L2 同时未命中回源期间运营关闭活动并提交失效缓存。
+        String stale = cache.getActivityCache("activity-race", String.class, cfg, () -> {
+            cache.evictActivityCache("activity-race");
+            return "RUNNING";
+        });
+        org.junit.Assert.assertEquals("RUNNING", stale);
+        // 旧 RUNNING 既不能写回 L2 Redis，也不能写回 L1 Caffeine。
+        org.junit.Assert.assertNull(fakeRedis.get());
+        String latest = cache.getActivityCache("activity-race", String.class, cfg, () -> "CLOSED");
+        org.junit.Assert.assertEquals("CLOSED", latest);
+    }
 }

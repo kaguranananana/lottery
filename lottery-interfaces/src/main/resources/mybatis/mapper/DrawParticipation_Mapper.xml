@@ -23,6 +23,25 @@
          #{state}, #{requestId}, now(), now())
     </insert>
 
+    <insert id="insertBatchIgnore">
+        INSERT IGNORE INTO draw_participation
+        (u_id, take_id, activity_id, participated_at,
+         state, request_id, create_time, update_time)
+        VALUES
+        <foreach collection="rows" item="row" separator=",">
+            (#{row.uId}, #{row.takeId}, #{row.activityId}, #{row.participatedAt},
+             #{row.state}, #{row.requestId}, NOW(), NOW())
+        </foreach>
+    </insert>
+
+    <select id="queryExistingTakeIds" resultType="java.lang.Long">
+        SELECT take_id FROM draw_participation
+        WHERE take_id IN
+        <foreach collection="takeIds" item="id" open="(" separator="," close=")">
+            #{id}
+        </foreach>
+    </select>
+
     <select id="databaseTimeMillis" resultType="long">
         SELECT CAST(UNIX_TIMESTAMP(CURRENT_TIMESTAMP(3)) * 1000 AS UNSIGNED)
     </select>

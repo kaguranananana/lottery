@@ -4,6 +4,7 @@ import com.anontokyo.lottery.common.Constants;
 import com.anontokyo.lottery.domain.activity.model.req.PartakeReq;
 import com.anontokyo.lottery.domain.activity.model.vo.*;
 import com.anontokyo.lottery.domain.activity.repository.IActivityRepository;
+import com.anontokyo.lottery.domain.draw.repository.IFastDrawGateway;
 import com.anontokyo.lottery.infrastructure.cache.CacheConfigProperties;
 import com.anontokyo.lottery.infrastructure.cache.TwoLevelCacheService;
 import com.anontokyo.lottery.infrastructure.dao.*;
@@ -64,6 +65,9 @@ public class ActivityRepository implements IActivityRepository {
 
     @Resource
     private CacheConfigProperties cacheConfigProperties;
+
+    @Resource
+    private IFastDrawGateway fastDrawGateway;
 
     @Override
     public void addActivity(ActivityVO activity) {
@@ -156,7 +160,7 @@ public class ActivityRepository implements IActivityRepository {
     }
     @Override
     public ActivityBillVO queryActivityBill(PartakeReq req) {
-        Activity activity = twoLevelCacheService.getRedisCache(
+        Activity activity = twoLevelCacheService.getActivityCache(
                 Constants.RedisKey.KEY_LOTTERY_CACHE_ACTIVITY(req.getActivityId()),
                 Activity.class,
                 cacheConfigProperties.getActivity(),
@@ -182,7 +186,12 @@ public class ActivityRepository implements IActivityRepository {
         scope.setuId(userId);
         scope.setActivityId(activityId);
         UserActivityQuota quota = userActivityQuotaDao.queryEffectiveQuota(scope);
-        return quota == null ? null : new ActivityQuotaVO(userId, quota.getTotalCount(), quota.getLeftCount());
+        if (quota == null) {
+            return null;
+        }
+        Integer redisLeft = fastDrawGateway == null ? null : fastDrawGateway.queryRemainingQuota(activityId, userId);
+        int leftCount = redisLeft != null ? redisLeft : quota.getLeftCount();
+        return new ActivityQuotaVO(userId, quota.getTotalCount(), leftCount);
     }
 
     @Override

@@ -9,4 +9,13 @@
         (#{orderId}, #{uId}, #{activityId}, #{awardId}, now())
     </insert>
 
+    <insert id="insertBatchIgnore">
+        INSERT IGNORE INTO award_stock_settlement
+        (order_id, u_id, activity_id, award_id, create_time)
+        VALUES
+        <foreach collection="rows" item="row" separator=",">
+            (#{row.orderId}, #{row.uId}, #{row.activityId}, #{row.awardId}, NOW())
+        </foreach>
+    </insert>
+
 </mapper>

@@ -8,12 +8,14 @@ import com.anontokyo.lottery.application.mq.producer.OutboxDispatcher;
 import com.anontokyo.lottery.common.Constants.AwardState;
 import com.anontokyo.lottery.domain.award.model.vo.AwardFulfillmentEvent;
 import com.anontokyo.lottery.domain.award.model.vo.AwardStockSettlementVO;
+import com.anontokyo.lottery.domain.award.model.vo.DrawBatchEvent;
 import com.anontokyo.lottery.domain.award.model.vo.DrawOrderVO;
 import com.anontokyo.lottery.domain.award.repository.IOrderRepository;
 import com.anontokyo.lottery.domain.award.repository.IOrderRepository.OutboxKind;
 import com.anontokyo.lottery.domain.award.service.fulfillment.AwardFulfillmentHandler;
 import com.anontokyo.lottery.domain.award.service.fulfillment.AwardFulfillmentResult;
 import com.anontokyo.lottery.domain.draw.repository.IActivityPrizeRepository;
+import com.anontokyo.lottery.domain.draw.repository.IFastDrawGateway;
 import org.junit.After;
 import org.junit.Test;
 import org.springframework.test.util.ReflectionTestUtils;
@@ -127,6 +129,28 @@ public class MqCallbackStateTest {
         stockListener(config).onMessage(stockRecord());
         assertEquals(Long.valueOf(0), outbox.metrics().get("rejected"));
         verify(producer, timeout(2000)).sendAwardFulfillment(any());
+    }
+
+    @Test
+    public void batchStockListenerAcksWalOnlyAfterDbCommit() {
+        IFastDrawGateway walGateway = mock(IFastDrawGateway.class);
+        StockSettlementListener listener = stockListener(mock(IActivityPrizeRepository.class));
+        ReflectionTestUtils.setField(listener, "fastDrawGateway", walGateway);
+
+        DrawBatchEvent event = new DrawBatchEvent();
+        event.setTakeId(88L);
+        event.setOrderId(99L);
+        event.setWin(true);
+
+        when(orders.persistDrawBatch(anyList())).thenThrow(new IllegalStateException("MySQL down"));
+        assertThrows(IllegalStateException.class, () -> listener.onBatchMessage(Collections.singletonList(event)));
+        verify(walGateway, never()).ackDispatchedWal(anyList());
+
+        reset(orders);
+        when(orders.persistDrawBatch(anyList())).thenReturn(Collections.singletonList(invoiceRecord()));
+        listener.onBatchMessage(Collections.singletonList(event));
+        verify(walGateway, times(1)).ackDispatchedWal(Collections.singletonList(88L));
+        verify(producer, timeout(2000)).sendAwardFulfillmentBatch(anyList());
     }
 
     private AwardFulfillmentListener invoiceListener(AwardFulfillmentHandler handler) {

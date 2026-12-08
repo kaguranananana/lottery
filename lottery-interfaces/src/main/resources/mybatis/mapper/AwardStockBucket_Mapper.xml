@@ -16,4 +16,20 @@
           AND bucket_id = #{bucketId}
           AND remaining_count > 0
     </update>
+    <update id="deductCount">
+        UPDATE award_stock_bucket
+        SET remaining_count = remaining_count - #{delta}
+        WHERE activity_id = #{activityId}
+          AND award_id = #{awardId}
+          AND bucket_id = #{bucketId}
+          AND remaining_count &gt;= #{delta}
+    </update>
+    <select id="queryBucketsForUpdate" resultType="com.anontokyo.lottery.infrastructure.po.AwardStockBucket">
+        SELECT activity_id, award_id, bucket_id, initial_count, remaining_count
+        FROM award_stock_bucket
+        WHERE activity_id = #{activityId}
+          AND award_id = #{awardId}
+        ORDER BY bucket_id ASC
+        FOR UPDATE
+    </select>
 </mapper>

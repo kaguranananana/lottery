@@ -1,5 +1,9 @@
 server:
   port: 8080
+  tomcat:
+    max-threads: 512
+    accept-count: 1024
+    max-keep-alive-requests: -1
 
 spring:
   task:
@@ -10,7 +14,7 @@ spring:
       thread-name-prefix: lottery-schedule-
   datasource:
     # MyBatis 与 TransactionTemplate 共用 Spring Boot 自动配置的连接池。
-    url: ${LOTTERY_DB_URL:jdbc:mysql://127.0.0.1:13306/lottery?useUnicode=true&serverTimezone=Asia/Shanghai&useLocalSessionState=true}
+    url: ${LOTTERY_DB_URL:jdbc:mysql://127.0.0.1:13306/lottery?useUnicode=true&serverTimezone=Asia/Shanghai&useLocalSessionState=true&rewriteBatchedStatements=true}
     username: ${LOTTERY_DB_USER:root}
     password: ${LOTTERY_DB_PASSWORD:root}
     hikari:
@@ -36,7 +40,7 @@ lottery:
     fulfillment-delay-ms: 10000
   outbox:
     workers: 6
-    max-in-flight: 128
+    max-in-flight: 2048
     scan-batch-size: 32
   draw:
     # HTTP 限流共享 Redis 配额，本机并发阈值独立配置。
@@ -57,7 +61,7 @@ lottery:
     producer-group: ${LOTTERY_ROCKETMQ_PRODUCER_GROUP:lottery-order-tx}
     stock-group: ${LOTTERY_ROCKETMQ_STOCK_GROUP:lottery-stock}
     fulfillment-group: ${LOTTERY_ROCKETMQ_FULFILLMENT_GROUP:lottery-fulfillment}
-    consumer-threads: ${LOTTERY_ROCKETMQ_CONSUMER_THREADS:4}
+    consumer-threads: ${LOTTERY_ROCKETMQ_CONSUMER_THREADS:8}
   cache:
     draw-inflight-redis-ttl-seconds: 3
     # 活动奖池快照：唯一的两级缓存（Caffeine L1 + Redis L2），高频读、低变更。

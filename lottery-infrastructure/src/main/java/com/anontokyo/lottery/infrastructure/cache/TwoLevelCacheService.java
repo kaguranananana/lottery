@@ -14,6 +14,7 @@ import javax.annotation.PostConstruct;
 import javax.annotation.Resource;
 import java.util.concurrent.ThreadLocalRandom;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.Supplier;
 
 /**
@@ -37,6 +38,9 @@ public class TwoLevelCacheService {
     private CacheConfigProperties cacheConfigProperties;
 
     private Cache<String, Object> snapshotLocalCache;
+    private Cache<String, Object> activityLocalCache;
+    private final AtomicLong activityCacheVersion = new AtomicLong(0L);
+    private final Object activityCacheLock = new Object();
 
     @PostConstruct
     public void init() {
@@ -44,6 +48,10 @@ public class TwoLevelCacheService {
         snapshotLocalCache = Caffeine.newBuilder()
                 .expireAfterWrite(config.getLocalExpireSeconds(), TimeUnit.SECONDS)
                 .maximumSize(config.getLocalMaxSize())
+                .build();
+        activityLocalCache = Caffeine.newBuilder()
+                .expireAfterWrite(15L, TimeUnit.SECONDS)
+                .maximumSize(10000L)
                 .build();
     }
 
@@ -94,6 +102,46 @@ public class TwoLevelCacheService {
     }
 
     /**
+     * 活动配置两级缓存读取（短 TTL Caffeine L1 + Redis L2）：
+     * L1 命中完全无锁；L1 未命中回源后在 activityCacheLock 内校验版本戳，防止并发活动关闭后将旧值回填至 L2 或 L1。
+     */
+    public <T> T getActivityCache(String cacheKey, Class<T> clazz,
+            CacheConfigProperties.SingleLayerConfig config, Supplier<T> loader) {
+        T localValue = getLocalValue(activityLocalCache, cacheKey, clazz);
+        if (localValue != null) {
+            return localValue;
+        }
+        long versionBeforeRead = activityCacheVersion.get();
+        RedisValue<T> redisValue = getRedisValue(cacheKey, clazz);
+        if (redisValue.isHit()) {
+            synchronized (activityCacheLock) {
+                if (activityCacheVersion.get() == versionBeforeRead) {
+                    putLocalValue(activityLocalCache, cacheKey, redisValue.getValue());
+                }
+            }
+            return redisValue.getValue();
+        }
+        if (redisValue.isNullPlaceholder()) {
+            return null;
+        }
+
+        T sourceValue = loader.get();
+        synchronized (activityCacheLock) {
+            if (activityCacheVersion.get() != versionBeforeRead) {
+                return sourceValue;
+            }
+            if (sourceValue == null) {
+                putNullPlaceholder(cacheKey, config.getNullRedisExpireSeconds());
+                return null;
+            }
+            writeRedis(cacheKey, sourceValue,
+                    nextRedisExpireSeconds(config.getRedisExpireSeconds(), config.getRedisExpireJitterSeconds()));
+            putLocalValue(activityLocalCache, cacheKey, sourceValue);
+            return sourceValue;
+        }
+    }
+
+    /**
      * Redis 单级缓存读取（活动等低频配置）。
      */
     public <T> T getRedisCache(String cacheKey, Class<T> clazz,
@@ -123,10 +171,21 @@ public class TwoLevelCacheService {
 
     public void evictActivityCache(String cacheKey) {
         afterCommit(() -> {
-            try {
-                redisUtil.delStringKey(cacheKey);
-            } catch (Exception e) {
-                logger.warn("invalidate redis cache failed, key:{}", cacheKey, e);
+            // 先删 Redis L2，再递增版本号并失效 L1，防止并发读在版本递增后、Redis 删除前命中旧 L2 并回填 L1。
+            synchronized (activityCacheLock) {
+                try {
+                    redisUtil.delStringKey(cacheKey);
+                } catch (Exception e) {
+                    logger.warn("invalidate redis cache failed, key:{}", cacheKey, e);
+                }
+                activityCacheVersion.incrementAndGet();
+                if (activityLocalCache != null && cacheKey != null) {
+                    try {
+                        activityLocalCache.invalidate(cacheKey);
+                    } catch (Exception e) {
+                        logger.warn("invalidate activity local cache failed, key:{}", cacheKey, e);
+                    }
+                }
             }
         });
     }

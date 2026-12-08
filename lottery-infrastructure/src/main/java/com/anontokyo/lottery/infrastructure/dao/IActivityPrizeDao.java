@@ -25,6 +25,11 @@ public interface IActivityPrizeDao {
     /** 只在同一活动的库存仍大于零时扣减。 */
     int deductStock(ActivityPrize req);
 
+    /** 单行库存模式按批次总量扣减。 */
+    int deductStockCount(@Param("activityId") Long activityId,
+                         @Param("awardId") String awardId,
+                         @Param("delta") int delta);
+
     /** 结算时读取持久化的奖品库存模式；不依赖进程级临时开关。 */
     Integer queryStockBucketCount(@Param("activityId") Long activityId,
                                   @Param("awardId") String awardId);

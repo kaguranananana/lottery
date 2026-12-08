@@ -203,6 +203,9 @@ public class Constants {
         private static final String LOTTERY_CACHE_ACTIVITY = "lottery_cache_activity_v3_";
         private static final String LOTTERY_CACHE_ACTIVITY_PRIZE_SNAPSHOT = "lottery_cache_activity_prize_snapshot_";
         private static final String LOTTERY_DRAW_IN_FLIGHT = "lottery_draw_inflight_";
+        private static final String LOTTERY_FAST_REQ = "lottery_fast_req_";
+        private static final String LOTTERY_FAST_QUOTA = "lottery_fast_quota_";
+        public static final String LOTTERY_FAST_WAL = "lottery_fast_wal";
 
         public static String KEY_LOTTERY_ACTIVITY_PRIZE_STOCK_COUNT(Long activityId, String awardId) {
             return LOTTERY_ACTIVITY_PRIZE_STOCK_COUNT + activityId + "_" + awardId;
@@ -218,6 +221,14 @@ public class Constants {
 
         public static String KEY_LOTTERY_DRAW_IN_FLIGHT(Long activityId, String uId) {
             return LOTTERY_DRAW_IN_FLIGHT + activityId + "_" + uId;
+        }
+
+        public static String KEY_LOTTERY_FAST_REQ(Long activityId) {
+            return LOTTERY_FAST_REQ + activityId;
+        }
+
+        public static String KEY_LOTTERY_FAST_QUOTA(Long activityId) {
+            return LOTTERY_FAST_QUOTA + activityId;
         }
     }
 }

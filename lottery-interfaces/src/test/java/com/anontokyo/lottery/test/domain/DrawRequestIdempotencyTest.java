@@ -1,34 +1,38 @@
 package com.anontokyo.lottery.test.domain;
 
+import com.anontokyo.lottery.application.mq.producer.RocketMqProducer;
 import com.anontokyo.lottery.application.process.draw.impl.ActivityProcessImpl;
+import com.anontokyo.lottery.application.process.draw.impl.DrawBatchCoordinator;
 import com.anontokyo.lottery.application.process.draw.req.DrawProcessReq;
 import com.anontokyo.lottery.application.process.draw.res.DrawProcessResult;
 import com.anontokyo.lottery.common.Constants;
-import com.anontokyo.lottery.domain.activity.model.res.PartakeResult;
-import com.anontokyo.lottery.domain.activity.model.vo.DrawParticipationVO;
+import com.anontokyo.lottery.domain.activity.model.vo.ActivityBillVO;
 import com.anontokyo.lottery.domain.activity.repository.IActivityRepository;
-import com.anontokyo.lottery.domain.activity.repository.IDrawParticipationRepository;
-import com.anontokyo.lottery.domain.activity.service.partake.IActivityPartake;
-import com.anontokyo.lottery.domain.award.model.vo.DrawOrderVO;
-import com.anontokyo.lottery.domain.award.model.vo.AwardFulfillmentEvent;
 import com.anontokyo.lottery.domain.award.repository.IOrderRepository;
-import com.anontokyo.lottery.domain.award.service.order.IAwardOrder;
-import com.anontokyo.lottery.domain.support.lock.IActivityDrawProcessGuard;
-import com.anontokyo.lottery.domain.draw.model.req.DrawReq;
-import com.anontokyo.lottery.domain.draw.model.res.DrawResult;
-import com.anontokyo.lottery.domain.draw.model.vo.DrawAwardInfo;
-import com.anontokyo.lottery.domain.draw.service.draw.IDrawExec;
+import com.anontokyo.lottery.domain.draw.model.snapshot.ActivityPrizeSnapshot;
+import com.anontokyo.lottery.domain.draw.model.vo.ActivityPrizeBriefVO;
+import com.anontokyo.lottery.domain.draw.model.vo.AwardBriefVO;
+import com.anontokyo.lottery.domain.draw.repository.IActivityPrizeRepository;
+import com.anontokyo.lottery.domain.draw.repository.IFastDrawGateway;
+import com.anontokyo.lottery.domain.draw.repository.IFastDrawGateway.FastDrawOutcome;
+import com.anontokyo.lottery.domain.draw.repository.IFastDrawGateway.OutcomeStatus;
+import com.anontokyo.lottery.domain.draw.service.snapshot.ActivityPrizeSnapshotFactory;
+import com.anontokyo.lottery.domain.support.ids.IdGenerator;
+import org.junit.After;
 import org.junit.Before;
 import org.junit.Test;
-import org.mockito.ArgumentCaptor;
 import org.springframework.test.util.ReflectionTestUtils;
 
+import java.math.BigDecimal;
+import java.util.Collections;
+import java.util.Date;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertNull;
+import static org.junit.Assert.fail;
 import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.anyLong;
-import static org.mockito.ArgumentMatchers.anyString;
-import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.anyList;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
@@ -36,210 +40,209 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 /**
- * 场景 E：同 requestId 重复请求的编排级单测（不依赖外部环境）。
- * 必须保证：不重复消耗参与次数（doPartake 只一次）、不生成两个订单、结果一致。
+ * 热路径原子抽奖与幂等编排单测（不依赖外部环境）。
  */
 public class DrawRequestIdempotencyTest {
 
-    private IActivityDrawProcessGuard guard;
-    private IDrawParticipationRepository drawParticipationRepository;
-    private IActivityPartake activityPartake;
-    private IDrawExec drawExec;
-    private IAwardOrder awardOrder;
+    private IActivityRepository activityRepository;
+    private IActivityPrizeRepository activityPrizeRepository;
     private IOrderRepository orderRepository;
-
+    private IdGenerator idGenerator;
+    private IFastDrawGateway fastDrawGateway;
+    private RocketMqProducer producer;
+    private DrawBatchCoordinator coordinator;
     private ActivityProcessImpl process;
 
     @Before
     public void setUp() {
-        guard = mock(IActivityDrawProcessGuard.class);
-        drawParticipationRepository = mock(IDrawParticipationRepository.class);
-        activityPartake = mock(IActivityPartake.class);
-        drawExec = mock(IDrawExec.class);
-        awardOrder = mock(IAwardOrder.class);
+        activityRepository = mock(IActivityRepository.class);
+        activityPrizeRepository = mock(IActivityPrizeRepository.class);
         orderRepository = mock(IOrderRepository.class);
+        idGenerator = mock(IdGenerator.class);
+        fastDrawGateway = mock(IFastDrawGateway.class);
+        producer = mock(RocketMqProducer.class);
+
+        coordinator = new DrawBatchCoordinator(fastDrawGateway, producer, 2, 16, 1, 16, 1, 256);
+        coordinator.start();
 
         process = new ActivityProcessImpl();
-        ReflectionTestUtils.setField(process, "activityDrawProcessGuard", guard);
-        ReflectionTestUtils.setField(process, "drawParticipationRepository", drawParticipationRepository);
+        ReflectionTestUtils.setField(process, "activityRepository", activityRepository);
+        ReflectionTestUtils.setField(process, "activityPrizeRepository", activityPrizeRepository);
         ReflectionTestUtils.setField(process, "orderRepository", orderRepository);
-        ReflectionTestUtils.setField(process, "activityPartake", activityPartake);
-        ReflectionTestUtils.setField(process, "awardOrder", awardOrder);
-        ReflectionTestUtils.setField(process, "drawExec", drawExec);
-        ReflectionTestUtils.setField(process, "activityRepository", mock(IActivityRepository.class));
+        ReflectionTestUtils.setField(process, "fastDrawGateway", fastDrawGateway);
+        ReflectionTestUtils.setField(process, "idGenerator", idGenerator);
+        ReflectionTestUtils.setField(process, "drawBatchCoordinator", coordinator);
 
-        when(guard.tryClaim(anyLong(), anyString(), anyString())).thenReturn(true);
+        when(activityRepository.queryActivityBill(any())).thenReturn(runningBill());
+        when(activityPrizeRepository.queryActivityPrizeSnapshot(100001L)).thenReturn(guaranteedWinSnapshot());
+        when(idGenerator.nextId()).thenReturn(777L, 999L, 778L, 1000L);
+    }
+
+    @After
+    public void tearDown() {
+        coordinator.stop();
     }
 
     @Test
-    public void firstRequestRunsFullPipeline() {
-        when(drawParticipationRepository.queryParticipationByRequestId(100001L, "u1", "req-1")).thenReturn(null);
-        when(activityPartake.doPartake(any())).thenReturn(partakeResult());
-        when(drawExec.doDrawExec(any(DrawReq.class))).thenReturn(winResult());
-
-        AwardFulfillmentEvent invoice = new AwardFulfillmentEvent();
-        invoice.setOrderId(999L);
-        AwardOrderResultHolder holder = new AwardOrderResultHolder(invoice);
-        when(awardOrder.placeOrder(any())).thenAnswer(inv -> holder.result);
+    public void firstRequestRunsAtomicLuaAndDispatchesBatch() {
+        when(fastDrawGateway.executeBatch(anyList())).thenReturn(Collections.singletonList(
+                new FastDrawOutcome(OutcomeStatus.NEW_WIN, 777L, 999L, "3")));
 
         DrawProcessResult result = process.doDrawProcess(new DrawProcessReq("u1", 100001L, "req-1"));
 
         assertEquals(Constants.ResponseCode.SUCCESS.getCode(), result.getCode());
         assertEquals(Long.valueOf(777L), result.getTakeId());
         assertEquals(Long.valueOf(999L), result.getOrderId());
-        verify(activityPartake, times(1)).doPartake(any());
-        verify(drawExec, times(1)).doDrawExec(any(DrawReq.class));
-        verify(awardOrder, times(1)).placeOrder(any());
-    }
-
-    @Test
-    public void retryWithSameRequestIdReplaysConsumedTakeWithoutSideEffects() {
-        // 已消费的 take + 已存在的订单：第二次请求必须直接回放
-        DrawParticipationVO consumed = new DrawParticipationVO();
-        consumed.setRequestId("req-1");
-        consumed.setTakeId(777L);
-        consumed.setState(Constants.TaskState.USED.getCode());
-        when(drawParticipationRepository.queryParticipationByRequestId(100001L, "u1", "req-1")).thenReturn(consumed);
-
-        DrawOrderVO order = new DrawOrderVO();
-        order.setOrderId(999L);
-        order.setAwardId("3");
-        order.setAwardType(3);
-        order.setAwardName("优惠券");
-        when(orderRepository.queryOrderByTakeId("u1", 777L)).thenReturn(order);
-
-        DrawProcessResult result = process.doDrawProcess(new DrawProcessReq("u1", 100001L, "req-1"));
-
-        assertEquals(Constants.ResponseCode.SUCCESS.getCode(), result.getCode());
         assertEquals("3", result.getDrawAwardInfo().getAwardId());
-        assertEquals(Long.valueOf(777L), result.getTakeId());
-        assertEquals(Long.valueOf(999L), result.getOrderId());
-
-        verify(activityPartake, never()).doPartake(any());
-        verify(drawExec, never()).doDrawExec(any(DrawReq.class));
-        verify(awardOrder, never()).placeOrder(any());
+        verify(producer, org.mockito.Mockito.timeout(2000).times(1)).sendDrawBatch(anyList());
+        verify(orderRepository, never()).queryOrderByTakeId(any(), any());
     }
 
     @Test
-    public void interruptedTakeIsReusedNotDuplicated() {
-        // 上次中断遗留的未消费 take：复用继续抽奖，不允许新建 take / 再次消耗次数
-        DrawParticipationVO unfinished = new DrawParticipationVO();
-        unfinished.setRequestId("req-1");
-        unfinished.setTakeId(777L);
-        unfinished.setState(Constants.TaskState.NO_USED.getCode());
-        when(drawParticipationRepository.queryParticipationByRequestId(100001L, "u1", "req-1")).thenReturn(unfinished);
-        when(drawExec.doDrawExec(any(DrawReq.class))).thenReturn(
-                new DrawResult("u1", 10001L, Constants.DrawState.FAIL.getCode()));
-
-        when(activityPartake.consumeTakeActivity("u1", 100001L, 777L))
-                .thenReturn(ResultStub.success());
+    public void replayWithSameRequestIdPrefersPersistedOrderSnapshotAndGrantTime() {
+        when(fastDrawGateway.executeBatch(anyList())).thenReturn(Collections.singletonList(
+                new FastDrawOutcome(OutcomeStatus.REPLAY_WIN, 777L, 999L, "3")));
+        Date fulfilledAt = new Date(1700000123000L);
+        com.anontokyo.lottery.domain.award.model.vo.DrawOrderVO persisted =
+                new com.anontokyo.lottery.domain.award.model.vo.DrawOrderVO();
+        persisted.setOrderId(999L);
+        persisted.setAwardId("3");
+        persisted.setAwardType(3);
+        persisted.setAwardName("冻结旧名称");
+        persisted.setAwardContent("冻结旧券码");
+        persisted.setFulfilledAt(fulfilledAt);
+        when(orderRepository.queryOrderByTakeId("u1", 777L)).thenReturn(persisted);
 
         DrawProcessResult result = process.doDrawProcess(new DrawProcessReq("u1", 100001L, "req-1"));
+
+        assertEquals(Constants.ResponseCode.SUCCESS.getCode(), result.getCode());
+        assertEquals(Long.valueOf(777L), result.getTakeId());
+        assertEquals(Long.valueOf(999L), result.getOrderId());
+        assertEquals("冻结旧名称", result.getDrawAwardInfo().getAwardName());
+        assertEquals("冻结旧券码", result.getDrawAwardInfo().getAwardContent());
+        assertEquals(fulfilledAt, result.getDrawAwardInfo().getFulfilledAt());
+        verify(producer, never()).sendDrawBatch(anyList());
+    }
+
+    @Test
+    public void closedActivityStillReplaysPreviouslyAcceptedRequest() {
+        ActivityBillVO closed = runningBill();
+        closed.setState(Constants.ActivityState.CLOSED.getCode());
+        when(activityRepository.queryActivityBill(any())).thenReturn(closed);
+        when(fastDrawGateway.queryRecordedOutcome(100001L, "u1", "req-accepted"))
+                .thenReturn(new FastDrawOutcome(OutcomeStatus.REPLAY_WIN, 777L, 999L, "3"));
+
+        DrawProcessResult result = process.doDrawProcess(new DrawProcessReq("u1", 100001L, "req-accepted"));
+
+        assertEquals(Constants.ResponseCode.SUCCESS.getCode(), result.getCode());
+        assertEquals(Long.valueOf(777L), result.getTakeId());
+        assertEquals(Long.valueOf(999L), result.getOrderId());
+        verify(fastDrawGateway, never()).executeBatch(anyList());
+    }
+
+    @Test
+    public void replayBeforeDbCommitUsesFrozenWalAwardSnapshot() {
+        when(fastDrawGateway.executeBatch(anyList())).thenReturn(Collections.singletonList(
+                new FastDrawOutcome(OutcomeStatus.REPLAY_WIN, 777L, 999L, "3")));
+        when(orderRepository.queryOrderByTakeId("u1", 777L)).thenReturn(null);
+        com.anontokyo.lottery.domain.award.model.vo.DrawBatchEvent wal =
+                new com.anontokyo.lottery.domain.award.model.vo.DrawBatchEvent();
+        wal.setWin(true);
+        wal.setAwardId("3");
+        wal.setAwardType(3);
+        wal.setAwardName("WAL冻结奖品名");
+        wal.setAwardContent("WAL冻结券码");
+        when(fastDrawGateway.queryWalEvent(777L)).thenReturn(wal);
+
+        DrawProcessResult result = process.doDrawProcess(new DrawProcessReq("u1", 100001L, "req-pre-db"));
+
+        assertEquals(Constants.ResponseCode.SUCCESS.getCode(), result.getCode());
+        assertEquals("WAL冻结奖品名", result.getDrawAwardInfo().getAwardName());
+        assertEquals("WAL冻结券码", result.getDrawAwardInfo().getAwardContent());
+    }
+
+    @Test
+    public void soldOutOrLosingReturnsLosingDrawWithTakeId() {
+        when(fastDrawGateway.executeBatch(anyList())).thenReturn(Collections.singletonList(
+                new FastDrawOutcome(OutcomeStatus.NEW_LOSE, 777L, 0L, null)));
+
+        DrawProcessResult result = process.doDrawProcess(new DrawProcessReq("u1", 100001L, "req-lose"));
 
         assertEquals(Constants.ResponseCode.LOSING_DRAW.getCode(), result.getCode());
         assertEquals(Long.valueOf(777L), result.getTakeId());
-        verify(activityPartake, never()).doPartake(any());
-        verify(activityPartake).consumeTakeActivity(eq("u1"), eq(100001L), eq(777L));
-        ArgumentCaptor<DrawReq> captor = ArgumentCaptor.forClass(DrawReq.class);
-        verify(drawExec).doDrawExec(captor.capture());
-        assertEquals(Long.valueOf(100001L), captor.getValue().getActivityId());
+        assertNull(result.getOrderId());
+        verify(producer, org.mockito.Mockito.timeout(2000).times(1)).sendDrawBatch(anyList());
     }
 
     @Test
-    public void guardIsAlwaysReleasedWithOwnerToken() {
-        when(drawParticipationRepository.queryParticipationByRequestId(anyLong(), anyString(), anyString()))
-                .thenReturn(null);
-        when(activityPartake.doPartake(any()))
-                .thenThrow(new RuntimeException("boom"));
+    public void quotaExhaustedReturnsNoUpdateWithoutMq() {
+        when(fastDrawGateway.executeBatch(anyList())).thenReturn(Collections.singletonList(
+                new FastDrawOutcome(OutcomeStatus.NO_QUOTA, 0L, 0L, null)));
 
-        try {
-            process.doDrawProcess(new DrawProcessReq("u1", 100001L, "req-1"));
-            org.junit.Assert.fail("必须传播参与异常");
-        } catch (RuntimeException expected) {
-            assertEquals("boom", expected.getMessage());
-            // 传播异常也必须释放锁
-        }
-        verify(guard).release(eq(100001L), eq("u1"), any());
+        DrawProcessResult result = process.doDrawProcess(new DrawProcessReq("u1", 100001L, "req-empty"));
+
+        assertEquals(Constants.ResponseCode.NO_UPDATE.getCode(), result.getCode());
+        verify(producer, never()).sendDrawBatch(anyList());
     }
 
     @Test
-    public void queryFailureStopsBeforeAnySideEffects() {
-        when(drawParticipationRepository.queryParticipationByRequestId(100001L, "u1", "req-1"))
-                .thenThrow(new IllegalStateException("query failed"));
+    public void missingStockKeyThrowsInsteadOfFakeSoldOut() {
+        when(fastDrawGateway.executeBatch(anyList())).thenReturn(Collections.singletonList(
+                new FastDrawOutcome(OutcomeStatus.MISSING_STOCK, 0L, 0L, null)));
+
         try {
-            process.doDrawProcess(new DrawProcessReq("u1", 100001L, "req-1"));
-            org.junit.Assert.fail("查询失败不能继续抽奖");
+            process.doDrawProcess(new DrawProcessReq("u1", 100001L, "req-missing"));
+            fail("缺库存键必须显式抛出异常");
         } catch (IllegalStateException expected) {
-            assertEquals("query failed", expected.getMessage());
+            // 缺键不发 MQ，也不误判为未中奖
+            verify(producer, never()).sendDrawBatch(anyList());
         }
-        verify(activityPartake, never()).doPartake(any());
-        verify(drawExec, never()).doDrawExec(any());
-        verify(guard).release(eq(100001L), eq("u1"), anyString());
     }
 
     @Test
-    public void unfinishedConflictIsForwardedWithoutDrawing() {
-        PartakeResult conflict = new PartakeResult(Constants.ResponseCode.UNFINISHED_DRAW.getCode(),
-                Constants.ResponseCode.UNFINISHED_DRAW.getInfo());
-        conflict.setPendingRequestId("A");
-        when(activityPartake.doPartake(any())).thenReturn(conflict);
-        DrawProcessResult result = process.doDrawProcess(new DrawProcessReq("u1", 100001L, "B"));
-        assertEquals(Constants.ResponseCode.UNFINISHED_DRAW.getCode(), result.getCode());
-        assertEquals("A", result.getPendingRequestId());
-        org.junit.Assert.assertNull(result.getTakeId());
-        verify(drawExec, never()).doDrawExec(any());
+    public void missingActivityReturnsD010WithoutTouchingRedis() {
+        when(activityRepository.queryActivityBill(any())).thenReturn(null);
+
+        DrawProcessResult result = process.doDrawProcess(new DrawProcessReq("u1", 999999L, "req-404"));
+
+        assertEquals(Constants.ResponseCode.ACTIVITY_NOT_FOUND.getCode(), result.getCode());
+        verify(fastDrawGateway, never()).executeBatch(anyList());
     }
 
     @Test
-    public void losingCasConflictReplaysConcurrentWinningOrder() {
-        DrawParticipationVO take = new DrawParticipationVO();
-        take.setRequestId("req-1");
-        take.setTakeId(777L);
-        take.setState(Constants.TaskState.NO_USED.getCode());
-        DrawParticipationVO completed = new DrawParticipationVO();
-        completed.setRequestId("req-1");
-        completed.setTakeId(777L);
-        completed.setState(Constants.TaskState.USED.getCode());
-        when(drawParticipationRepository.queryParticipationByRequestId(100001L, "u1", "req-1"))
-                .thenReturn(take, completed);
-        when(drawExec.doDrawExec(any())).thenReturn(new DrawResult("u1", 10001L, Constants.DrawState.FAIL.getCode()));
-        when(activityPartake.consumeTakeActivity("u1", 100001L, 777L))
-                .thenReturn(com.anontokyo.lottery.common.Result.buildResult(Constants.ResponseCode.NO_UPDATE));
-        DrawOrderVO invoice = new DrawOrderVO();
-        invoice.setOrderId(999L);
-        when(orderRepository.queryOrderByTakeId("u1", 777L)).thenReturn(invoice);
-        DrawProcessResult result = process.doDrawProcess(new DrawProcessReq("u1", 100001L, "req-1"));
+    public void mqBatchSendFailureRetainsRedisWalForRecovery() {
+        when(fastDrawGateway.executeBatch(anyList())).thenReturn(Collections.singletonList(
+                new FastDrawOutcome(OutcomeStatus.NEW_WIN, 777L, 999L, "3")));
+        doThrow(new IllegalStateException("broker down")).when(producer).sendDrawBatch(anyList());
+
+        DrawProcessResult result = process.doDrawProcess(new DrawProcessReq("u1", 100001L, "req-fail"));
         assertEquals(Constants.ResponseCode.SUCCESS.getCode(), result.getCode());
-        assertEquals(Long.valueOf(999L), result.getOrderId());
+        verify(producer, org.mockito.Mockito.timeout(2000).times(1)).sendDrawBatch(anyList());
+        verify(fastDrawGateway, never()).ackDispatchedWal(anyList());
     }
 
-    private PartakeResult partakeResult() {
-        PartakeResult partakeResult = new PartakeResult(Constants.ResponseCode.SUCCESS.getCode(),
-                Constants.ResponseCode.SUCCESS.getInfo());
-        partakeResult.setTakeId(777L);
-        return partakeResult;
+    private ActivityBillVO runningBill() {
+        ActivityBillVO bill = new ActivityBillVO();
+        bill.setuId("u1");
+        bill.setActivityId(100001L);
+        bill.setState(Constants.ActivityState.RUNNING.getCode());
+        bill.setTakeCount(10);
+        bill.setBeginDateTime(new Date(System.currentTimeMillis() - 60_000));
+        bill.setEndDateTime(new Date(System.currentTimeMillis() + 60_000));
+        return bill;
     }
 
-    private DrawResult winResult() {
-        DrawAwardInfo awardInfo = new DrawAwardInfo("3", 3, "优惠券", "30元");
-        return new DrawResult("u1", 10001L, Constants.DrawState.SUCCESS.getCode(), awardInfo);
-    }
-
-    /** 避免与 common.Result 命名冲突的辅助类 */
-    private static class ResultStub {
-        private static com.anontokyo.lottery.common.Result success() {
-            return com.anontokyo.lottery.common.Result.buildSuccessResult();
-        }
-    }
-
-    private static class AwardOrderResultHolder {
-        private final com.anontokyo.lottery.domain.award.model.res.AwardOrderResult result;
-
-        private AwardOrderResultHolder(AwardFulfillmentEvent invoice) {
-            this.result = new com.anontokyo.lottery.domain.award.model.res.AwardOrderResult(
-                    Constants.ResponseCode.SUCCESS.getCode(),
-                    Constants.ResponseCode.SUCCESS.getInfo(),
-                    invoice);
-        }
+    private ActivityPrizeSnapshot guaranteedWinSnapshot() {
+        ActivityPrizeBriefVO detail = new ActivityPrizeBriefVO();
+        detail.setActivityId(100001L);
+        detail.setAwardId("3");
+        detail.setAwardCount(100);
+        detail.setAwardRate(BigDecimal.ONE);
+        AwardBriefVO award = new AwardBriefVO();
+        award.setAwardId("3");
+        award.setAwardType(3);
+        award.setAwardName("优惠券");
+        award.setAwardContent("30元");
+        return new ActivityPrizeSnapshotFactory().build(100001L, Collections.singletonList(detail), id -> award);
     }
 }
