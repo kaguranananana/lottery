@@ -1,11 +1,11 @@
 /.idea/
-/Lottery.iml
-/lottery-application/lottery-application.iml
-/lottery-common/lottery-common.iml
-/lottery-domain/lottery-domain.iml
-/lottery-infrastructure/lottery-infrastructure.iml
-/lottery-interfaces/lottery-interfaces.iml
-/lottery-rpc/lottery-rpc.iml
+/perkflow.iml
+/perkflow-application/perkflow-application.iml
+/perkflow-common/perkflow-common.iml
+/perkflow-domain/perkflow-domain.iml
+/perkflow-infrastructure/perkflow-infrastructure.iml
+/perkflow-interfaces/perkflow-interfaces.iml
+/perkflow-rpc/perkflow-rpc.iml
 
 
 # Maven

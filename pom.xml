@@ -4,17 +4,17 @@
          xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
     <modelVersion>4.0.0</modelVersion>
 
-    <groupId>com.anontokyo.lottery</groupId>
-    <artifactId>Lottery</artifactId>
+    <groupId>com.anontokyo.perkflow</groupId>
+    <artifactId>perkflow</artifactId>
     <packaging>pom</packaging>
     <version>1.0-SNAPSHOT</version>
 
     <modules>
-        <module>lottery-application</module>
-        <module>lottery-domain</module>
-        <module>lottery-infrastructure</module>
-        <module>lottery-interfaces</module>
-        <module>lottery-common</module>
+        <module>perkflow-application</module>
+        <module>perkflow-domain</module>
+        <module>perkflow-infrastructure</module>
+        <module>perkflow-interfaces</module>
+        <module>perkflow-common</module>
     </modules>
 
     <properties>

@@ -1,9 +1,9 @@
 ---
 name: project-memory
-description: "Lottery: read the current project state when resuming or switching agents, and record substantive development, debugging, or evaluation progress with verified results. No coding workflow gates."
+description: "PerkFlow: read the current project state when resuming or switching agents, and record substantive development, debugging, or evaluation progress with verified results. No coding workflow gates."
 ---
 
-# Lottery 项目记忆
+# PerkFlow 项目记忆
 
 恢复工作或切换 Agent 时：
 

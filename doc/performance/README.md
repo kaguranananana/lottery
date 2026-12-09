@@ -1,4 +1,4 @@
-# Lottery 实际性能压测复现
+# PerkFlow 性能压测与故障演练复现
 
 > 当前主线架构与最新实测快照见 [docs/PROJECT_STATUS.md](../../docs/PROJECT_STATUS.md) 与 [docs/architecture.md](../../docs/architecture.md)。
 
@@ -8,13 +8,13 @@
 
 ```bash
 python3 doc/performance/environment.py up
-bash lottery-interfaces/src/test/resources/mq-e2e/create-topics.sh lottery-rocketmq-perf-broker-1 20911
+bash perkflow-interfaces/src/test/resources/mq-e2e/create-topics.sh perkflow-rocketmq-perf-broker-1 20911
 python3 doc/performance/environment.py init
 bash doc/performance/build.sh
-bash doc/performance/start.sh doc/performance/results/rocketmq-run --lottery.draw.admission.enabled=false
+bash doc/performance/start.sh doc/performance/results/rocketmq-run --perkflow.draw.admission.enabled=false
 ```
 
-> `environment.py init` 仅接受空 Schema 并加载 [lottery-schema.sql](../../docs/sql/lottery-schema.sql)，不会覆盖已有数据；`PerfHarness` 只额外装配本地控制面 `/__perf/*`，抽奖、事务、Redis、RocketMQ 与模拟发奖均执行生产代码。
+> `environment.py init` 仅接受空 Schema 并加载 [perkflow-schema.sql](../../docs/sql/perkflow-schema.sql)，不会覆盖已有数据；`PerfHarness` 只额外装配本地控制面 `/__perf/*`，权益受理、事务、Redis、RocketMQ 与模拟履约均执行生产代码。
 
 ## 运行压测与对账
 
@@ -43,9 +43,9 @@ python3 doc/performance/mysql_diagnosis.py doc/performance/results/rocketmq-run/
 
 ```bash
 PERF_REDIS_MODE=sentinel python3 doc/performance/environment.py up
-bash lottery-interfaces/src/test/resources/mq-e2e/create-topics.sh lottery-rocketmq-perf-broker-1 20911
+bash perkflow-interfaces/src/test/resources/mq-e2e/create-topics.sh perkflow-rocketmq-perf-broker-1 20911
 PERF_REDIS_MODE=sentinel python3 doc/performance/environment.py init
-PERF_CONFIG="$PWD/doc/performance/application-perf-sentinel.yml" bash doc/performance/start.sh doc/performance/results/redis-sentinel-bench --lottery.draw.admission.enabled=false
+PERF_CONFIG="$PWD/doc/performance/application-perf-sentinel.yml" bash doc/performance/start.sh doc/performance/results/redis-sentinel-bench --perkflow.draw.admission.enabled=false
 
 # 实时强停主节点故障转移演练 + 旧主恢复从节点 + 全量对账
 PERF_REDIS_MODE=sentinel python3 doc/performance/redis_failover_test.py --session redis-sentinel-bench --name failover --id 920001
@@ -56,14 +56,14 @@ PERF_REDIS_MODE=sentinel python3 doc/performance/run.py --session redis-sentinel
 
 停止与清理同样传入 `PERF_REDIS_MODE=sentinel`（或 `--sentinel`）。
 
-采集项包括 JTL、MySQL digest、订单落库与发奖完成时间、RocketMQ 两组实际队列位点、Redis WAL 与数据库终态逐 ID 对账。`0000` 为中奖，`D001` 为未中奖（含售罄），`0004` 为用户额度耗尽；HTTP 200 不等于业务成功。
+采集项包括 JTL、MySQL digest、订单落库与履约完成时间、RocketMQ 两组实际队列位点、Redis WAL 与数据库终态逐 ID 对账。`0000` 为命中权益，`D001` 为未命中（含售罄），`0004` 为用户配额耗尽；HTTP 200 不等于业务成功。
 
 ## 停止与安全清理
 
 ```bash
 python3 doc/performance/stop.py doc/performance/results/rocketmq-run
 python3 doc/performance/environment.py stop
-# 需要从空库重跑时再清理专用 Docker 项目（仅操作 lottery-rocketmq-perf）
+# 需要从空库重跑时再清理专用 Docker 项目（仅操作 perkflow-rocketmq-perf）
 python3 doc/performance/environment.py clean
 ```
 

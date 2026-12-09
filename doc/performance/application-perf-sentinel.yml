@@ -7,7 +7,7 @@ server:
       enabled: true
 spring:
   datasource:
-    url: jdbc:mysql://127.0.0.1:13349/lottery?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=Asia/Shanghai&useLocalSessionState=true&rewriteBatchedStatements=true
+    url: jdbc:mysql://127.0.0.1:13349/perkflow?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=Asia/Shanghai&useLocalSessionState=true&rewriteBatchedStatements=true
     password: perf-only
   redis:
     password: ''
@@ -18,9 +18,9 @@ spring:
         - 127.0.0.1:27581
         - 127.0.0.1:27582
         - 127.0.0.1:27583
-lottery:
+perkflow:
   rocketmq:
     nameserver: 127.0.0.1:29876
-    producer-group: lottery-perf-tx
-    stock-group: lottery-perf-stock
-    fulfillment-group: lottery-perf-invoice
+    producer-group: perkflow-perf-tx
+    stock-group: perkflow-perf-stock
+    fulfillment-group: perkflow-perf-invoice

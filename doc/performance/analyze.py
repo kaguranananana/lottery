@@ -143,7 +143,7 @@ def analyze(directory):
     result['mysqlDelta']={key:value-counters(before)[key] for key,value in counters(after).items()}
     result['mysqlCpuMean']=sum(
         float(next(json.loads(row)['CPUPerc'] for row in s['docker']
-                   if json.loads(row)['Name']==('lottery-rocketmq-perf-mysql-1' if broker == 'rocketmq' else 'lottery-single-perf-mysql-1')).rstrip('%'))
+                   if json.loads(row)['Name']==('perkflow-rocketmq-perf-mysql-1' if broker == 'rocketmq' else 'perkflow-single-perf-mysql-1')).rstrip('%'))
         for s in samples)/len(samples)
     result['mysqlConnectionsMax']=max((counters(s)['Threads_connected'] for s in pending),default=None)
     result['slowQueries']=int((directory/'slow-after.tsv').read_text().split()[0])-int((directory/'slow-before.tsv').read_text().split()[0])

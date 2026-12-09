@@ -1,4 +1,4 @@
-# Lottery Code Review 准则
+# PerkFlow Code Review 准则
 
 本文件供独立上下文的 Reviewer（如 Codex）及人类自审使用。审查目标是在不制造噪音的前提下，拦截并发、资金/库存一致性、消息可靠性与架构退化等真实缺陷。
 
@@ -19,8 +19,8 @@
 | 风险等级 | 典型路径 / 改动范围 | 门禁要求 |
 | --- | --- | --- |
 | **Low（低风险）** | `docs/`、`doc/`、`README.md`、注释/文案修正、纯单测补充（不改生产代码） | 跑通对应构建与测试后，可直接提交推送 |
-| **Medium（中风险）** | `lottery-common/`、`lottery-interfaces/`、`lottery-domain/` 中非并发/非状态机常规逻辑（如 `support/`、纯算法策略） | 构建测试全绿 + **Codex 独立上下文 review（`0 Important`）** 后自动提交推送并附主线摘要（超 3 轮未收敛时升级人工） |
-| **High（高风险）** | `lottery-domain/.../activity/`、`lottery-domain/.../award/`、`lottery-application/mq/`、`lottery-application/process/`、`lottery-application/worker/`、`lottery-infrastructure/lock/`、`lottery-infrastructure/cache/`、`lottery-infrastructure/dao/`、`lottery-infrastructure/repository/`、`pom.xml`、SQL/Schema 文件、`.github/workflows/`、`AGENTS.md`、`REVIEW.md`、`.codex/`、`.agents/` | 构建测试全绿 + **Codex 深度 review（`--deep`，并发/幂等/事务/回滚检查）** + **人类按 VS Code 重点文件导览审阅核心改动** 后确认提交 |
+| **Medium（中风险）** | `perkflow-common/`、`perkflow-interfaces/`、`perkflow-domain/` 中非并发/非状态机常规逻辑（如 `support/`、纯算法策略） | 构建测试全绿 + **Codex 独立上下文 review（`0 Important`）** 后自动提交推送并附主线摘要（超 3 轮未收敛时升级人工） |
+| **High（高风险）** | `perkflow-domain/.../activity/`、`perkflow-domain/.../award/`、`perkflow-application/mq/`、`perkflow-application/process/`、`perkflow-application/worker/`、`perkflow-infrastructure/lock/`、`perkflow-infrastructure/cache/`、`perkflow-infrastructure/dao/`、`perkflow-infrastructure/repository/`、`pom.xml`、SQL/Schema 文件、`.github/workflows/`、`AGENTS.md`、`REVIEW.md`、`.codex/`、`.agents/` | 构建测试全绿 + **Codex 深度 review（`--deep`，并发/幂等/事务/回滚检查）** + **人类按 VS Code 重点文件导览审阅核心改动** 后确认提交 |
 
 ## 3. 跳过路径（无需审查）
 

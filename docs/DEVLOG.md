@@ -1,4 +1,4 @@
-# Lottery 开发记录
+# PerkFlow 开发记录
 
 记录有实质内容的开发、调试和评估进展。每条写明实际改动、相关文件、实际执行的检查及结果、重要决定和后续事项；不记录普通问答或个人本机运维流水账。
 
@@ -207,3 +207,14 @@
     - `t256`（256 线程，30s）：Sentinel+3xAOF `3,493.8 RPS`（P50 `52ms` / P99 `221ms`，92,500 单 `5.83s` 排空，对账 PASS）；关 AOF 对照 `t256-noaof` `3,143.7 RPS`（P50 `61ms` / P99 `209ms`，84,272 单 `6.16s` 排空，对账 PASS）；对比单 Redis 基线 `9,753.1 RPS`（P50 `23ms` / P99 `58ms`）。
     - **根因证据**：Redis 主节点服务端 `EVALSHA` 平均仅 `0.61 ms`（21,694 次），但主节点累计向 2 个从节点发送 `273 MB` 复制流且 3 节点 AOF 共写入 `323 MB`，与 MySQL 双 1 刷盘（`1.61 GB`）、RocketMQ `SYNC_FLUSH` 及 3 个 Sentinel 共处同一 Mac Docker Desktop 虚拟机导致整体 CPU/IO 调度变慢（不碰 Redis 的 `OrderRepository.persistDrawBatch` 也从 `289 ms` 升至 `541–567 ms`，`RocketMqProducer.sendDrawBatch` 从 `12.2 ms` 升至 `33.9 ms`）；单机 AOF 刷盘约占 Redis 批延迟的 12–15%（`12.28 ms -> 10.74 ms`），其余为单机 10 容器争抢同一 VM 资源。结论：单机多实例适合高可用/故障转移验证，生产部署必须跨物理机/可用区隔离。
   - **幂等、对账与单测**：`semantics.py` PASS；累计 **292,463 笔** `mysql_diagnosis.py` 全量对账 0 偏差、0 负库存；Corretto Java 8 (`1.8.0_482`) `mvn clean test` 49/49 全绿；收尾已停止压测应用与全部测试容器。
+
+## 2026-12-09 · 归档旧主线并全量重塑为 PerkFlow（高并发营销权益发放引擎）
+
+- **主线切换与历史归档**：将原 `main`（`8263ab4`，早期 V9 分桶库存同步架构）打 annotated tag `archive/legacy-v9-buckets` 归档，并将 `main` 快进合并至 `perf/redis-lua-async-batch`（`c3c1b19`），零历史改写、零强推。
+- **全仓更名与叙事统一**：将项目定名为 **PerkFlow（高并发营销权益发放与异步履约引擎）**，通过 `git mv` 与一致性替换完成全仓重命名：
+  - Maven 坐标与模块：`com.anontokyo.perkflow:perkflow`、`perkflow-common`、`perkflow-domain`、`perkflow-infrastructure`、`perkflow-application`、`perkflow-interfaces`；
+  - Java 包名与核心类：`com.anontokyo.perkflow.*`、`PerkFlowApplication`、`PerkDrawController`、`PerkFlowScheduledTasks`、`PerkFlowScheduling`；
+  - 配置、中间件与 Schema：配置前缀 `perkflow.*`、环境变量 `PERKFLOW_*`、Redis Key `perkflow_*`、RocketMQ Topic `perkflow_stock_transaction` / `perkflow_award_fulfillment`、建库脚本 `docs/sql/perkflow-schema.sql` 与 `docs/sql/perkflow-demo-seed.sql`（库名 `perkflow`）、Docker Compose 项目 `perkflow-rocketmq-perf` / `perkflow-mq-e2e`；
+  - 文档与演示页：重写 `README.md`、`docs/architecture.md`、`docs/PROJECT_STATUS.md`、`doc/performance/README.md`、`AGENTS.md`、`REVIEW.md`、`.agents/skills/project-memory/SKILL.md` 及 `static/index.html`；保留既有 HTTP API 契约（`/api/v1/draw`、`/api/v1/activities`）与 6 表结构语义不变。
+- **验证结果**：`mvn clean test` 49/49 通过（0 失败/错误/跳过，含 `ActiveSpecLinksTest` 与 `WebPersistenceBoundaryTest`）；`bash doc/performance/build.sh` 编译压测控制面通过；全部压测 Python/Shell 脚本语法检查与 `git diff --check` 通过；非历史文档中 `lottery` 残留 0 处。
+- **切换与回滚说明**：本仓为个人工程实践项目（无在线生产实例），全量更名保持 6 表结构与 HTTP 契约不变，但变更了库名（`lottery` → `perkflow`）、Redis Key（含 `perkflow_fast_wal`）、RocketMQ Topic 与配置前缀，因此不支持带流量热切换或直接 `git revert` 跳过排空。若在已有运行态测试栈上双向切换或回滚至 `archive/legacy-v9-buckets`，须先停写入口、等待旧版消费者排空 WAL 与库存/履约两类 MQ 队列并核对账本无偏差；直接清理 Redis 与 MQ 并重建目标库仅适用于可丢弃且使用全新活动的测试栈，若需保留运行中 `RUNNING` 活动，恢复流量前须按目标版本前缀恢复库存、用户剩余额度与请求幂等快照（避免 Lua 将缺失额度视为初始额度）；前端 `perkflow.draw.session` 按干净切换处理，不保留旧名兼容键。

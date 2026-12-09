@@ -11,23 +11,23 @@ ROOT = pathlib.Path(__file__).resolve().parents[2]
 
 def compose_cmd(sentinel=False):
     filename = 'compose-redis-sentinel.yml' if sentinel else 'compose-rocketmq.yml'
-    return ['docker', 'compose', '-p', 'lottery-rocketmq-perf', '-f', str(ROOT / 'doc/performance' / filename)]
+    return ['docker', 'compose', '-p', 'perkflow-rocketmq-perf', '-f', str(ROOT / 'doc/performance' / filename)]
 
 
 COMPOSE = compose_cmd(os.environ.get('PERF_REDIS_MODE') == 'sentinel')
 
 def verify():
     # 以 Docker 容器标签和实际绑定端口确定身份，不能只凭数据库名判断环境。
-    info = json.loads(subprocess.check_output(['docker', 'inspect', 'lottery-rocketmq-perf-mysql-1']))[0]
+    info = json.loads(subprocess.check_output(['docker', 'inspect', 'perkflow-rocketmq-perf-mysql-1']))[0]
     labels = info['Config']['Labels']
     binding = info['HostConfig']['PortBindings']['3306/tcp'][0]
-    assert labels['com.docker.compose.project'] == 'lottery-rocketmq-perf'
+    assert labels['com.docker.compose.project'] == 'perkflow-rocketmq-perf'
     assert labels['com.docker.compose.service'] == 'mysql'
     assert binding == {'HostIp': '127.0.0.1', 'HostPort': '13349'}
 
 def sql(query):
     verify()
-    process = subprocess.run(['docker', 'exec', '-i', 'lottery-rocketmq-perf-mysql-1', 'mysql', '-uroot', '-pperf-only', '-N', '-B'], input=query.encode(), capture_output=True)
+    process = subprocess.run(['docker', 'exec', '-i', 'perkflow-rocketmq-perf-mysql-1', 'mysql', '-uroot', '-pperf-only', '-N', '-B'], input=query.encode(), capture_output=True)
     if process.returncode:
         # SQL 失败必须带原始诊断抛出；正常客户端密码提示不混入测量输出。
         raise RuntimeError(process.stderr.decode())
@@ -35,8 +35,8 @@ def sql(query):
 
 def initialize():
     # 完整业务 Schema 自带七张业务表、补偿索引与请求唯一约束。
-    assert sql("SELECT COUNT(*) FROM information_schema.schemata WHERE schema_name IN ('lottery','lottery_01','lottery_02');").strip() == '0', '初始化需要全新专用实例；已有结果须先保存'
-    sql((ROOT / 'docs/sql/lottery-schema.sql').read_text())
+    assert sql("SELECT COUNT(*) FROM information_schema.schemata WHERE schema_name IN ('perkflow','perkflow_01','perkflow_02');").strip() == '0', '初始化需要全新专用实例；已有结果须先保存'
+    sql((ROOT / 'docs/sql/perkflow-schema.sql').read_text())
 
 
 if __name__ == '__main__':

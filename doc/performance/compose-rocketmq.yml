@@ -1,5 +1,5 @@
 # 独立压测栈；端口仅绑定本机，不挂载其它项目数据。
-name: lottery-rocketmq-perf
+name: perkflow-rocketmq-perf
 services:
   mysql:
     image: mysql:8.0.46

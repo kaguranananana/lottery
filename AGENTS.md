@@ -1,4 +1,4 @@
-# Lottery 项目约定
+# PerkFlow 项目约定
 
 ## 开发方式与记录
 

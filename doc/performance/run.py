@@ -33,7 +33,7 @@ def sentinel_master_port():
     for port in (27581, 27582, 27583):
         try:
             lines = command([
-                'docker', 'exec', 'lottery-rocketmq-perf-redis-net-1',
+                'docker', 'exec', 'perkflow-rocketmq-perf-redis-net-1',
                 'redis-cli', '-p', str(port), '--raw',
                 'SENTINEL', 'get-master-addr-by-name', 'mymaster',
             ]).strip().splitlines()
@@ -48,20 +48,20 @@ def redis(*args):
     if os.environ.get('PERF_REDIS_MODE') == 'sentinel':
         port = sentinel_master_port()
         return command([
-            'docker', 'exec', 'lottery-rocketmq-perf-redis-net-1',
+            'docker', 'exec', 'perkflow-rocketmq-perf-redis-net-1',
             'redis-cli', '-p', str(port), '--raw', *args,
         ])
-    return command(['docker','exec','lottery-rocketmq-perf-redis-1','redis-cli','--raw',*args])
+    return command(['docker','exec','perkflow-rocketmq-perf-redis-1','redis-cli','--raw',*args])
 
 def orders_query(id):
-    return f'SELECT u_id,activity_id,order_id,take_id,award_id,stock_settlement_event_status,fulfillment_event_status,award_fulfillment_status,UNIX_TIMESTAMP(update_time)*1000 AS done_ms,CAST(UNIX_TIMESTAMP(create_time)*1000 AS UNSIGNED) AS created_ms,CAST(UNIX_TIMESTAMP(fulfilled_at)*1000 AS UNSIGNED) AS grant_done_ms FROM lottery.draw_order WHERE activity_id={id}'
+    return f'SELECT u_id,activity_id,order_id,take_id,award_id,stock_settlement_event_status,fulfillment_event_status,award_fulfillment_status,UNIX_TIMESTAMP(update_time)*1000 AS done_ms,CAST(UNIX_TIMESTAMP(create_time)*1000 AS UNSIGNED) AS created_ms,CAST(UNIX_TIMESTAMP(fulfilled_at)*1000 AS UNSIGNED) AS grant_done_ms FROM perkflow.draw_order WHERE activity_id={id}'
 
 def snapshot(id):
     query=f"""SELECT COUNT(*),COUNT(CASE WHEN stock_settlement_event_status<>1 THEN 1 END),
         COUNT(CASE WHEN fulfillment_event_status<>1 OR award_fulfillment_status<>1 THEN 1 END),
         COUNT(CASE WHEN stock_settlement_event_status=4 THEN 1 END),
         COUNT(CASE WHEN fulfillment_retry_at<=NOW(3) THEN 1 END)
-        FROM lottery.draw_order WHERE activity_id={id};"""
+        FROM perkflow.draw_order WHERE activity_id={id};"""
     fields=('orders','stockPending','grantPending','blocked','fulfillmentDue')
     return dict(zip(fields,map(int,sql(query).split())))
 
@@ -71,19 +71,19 @@ def audit(id, directory):
     # 导出关联ID，随后逐项与所有 HTTP 样本核对，不能只比较总量。
     data=sql(orders_query(id)+';')
     (directory/'orders.tsv').write_text('user\tactivity\torder\ttake\taward\tstockState\tmqState\tgrantState\tdoneMs\tcreatedMs\tgrantDoneMs\n'+data)
-    take_query=f'SELECT u_id,take_id,CONVERT(request_id USING utf8mb4) AS request_id FROM lottery.draw_participation WHERE activity_id={id}'
+    take_query=f'SELECT u_id,take_id,CONVERT(request_id USING utf8mb4) AS request_id FROM perkflow.draw_participation WHERE activity_id={id}'
     (directory/'takes.tsv').write_text('user\ttake\trequest\n'+sql(take_query+';'))
     queries=[
-        ('quota', f'SELECT COUNT(*),COALESCE(SUM(total_count-left_count),0),COALESCE(SUM(left_count<0),0) FROM lottery.user_activity_quota WHERE activity_id={id}'),
+        ('quota', f'SELECT COUNT(*),COALESCE(SUM(total_count-left_count),0),COALESCE(SUM(left_count<0),0) FROM perkflow.user_activity_quota WHERE activity_id={id}'),
         ('takes', f'SELECT COUNT(*),COUNT(*)-COUNT(DISTINCT take_id) FROM ({take_query}) t'),
         ('duplicateOrders',f'SELECT COUNT(*)-COUNT(DISTINCT order_id),COUNT(*)-COUNT(DISTINCT take_id) FROM ({orders_query(id)}) o'),
-        ('stock',f'SELECT award_id,award_count,award_surplus_count FROM lottery.activity_prize WHERE activity_id={id} ORDER BY award_id'),
-        ('activity',f'SELECT state,take_count FROM lottery.activity WHERE activity_id={id}'),
+        ('stock',f'SELECT award_id,award_count,award_surplus_count FROM perkflow.activity_prize WHERE activity_id={id} ORDER BY award_id'),
+        ('activity',f'SELECT state,take_count FROM perkflow.activity WHERE activity_id={id}'),
     ]
     result={name:sql(query+';').strip() for name,query in queries}
     result['pending']=snapshot(id)
-    result['redisAwards']={f'p{id}_{i}':redis('GET',f'lottery_activity_prize_stock_count_{id}_p{id}_{i}').strip() for i in range(award_kinds)}
-    result['walRemaining'] = int(redis('HLEN', 'lottery_fast_wal').strip() or 0)
+    result['redisAwards']={f'p{id}_{i}':redis('GET',f'perkflow_activity_prize_stock_count_{id}_p{id}_{i}').strip() for i in range(award_kinds)}
+    result['walRemaining'] = int(redis('HLEN', 'perkflow_fast_wal').strip() or 0)
     result['rocketmq']=http('/__perf/lag')
     write(directory/'audit.json',result)
     return result
@@ -93,10 +93,10 @@ def mysql_metrics():
 
 def slow_queries():
     return sql("SELECT COUNT(*),COALESCE(MAX(TIME_TO_SEC(query_time)),0) "
-               "FROM mysql.slow_log WHERE db='lottery';")
+               "FROM mysql.slow_log WHERE db='perkflow';")
 
 def digest(path):
-    path.write_text(sql("SELECT SCHEMA_NAME,DIGEST_TEXT,COUNT_STAR,SUM_TIMER_WAIT/1000000000000,SUM_LOCK_TIME/1000000000000,SUM_ROWS_EXAMINED,SUM_ROWS_AFFECTED FROM performance_schema.events_statements_summary_by_digest WHERE SCHEMA_NAME='lottery' ORDER BY SUM_TIMER_WAIT DESC;"))
+    path.write_text(sql("SELECT SCHEMA_NAME,DIGEST_TEXT,COUNT_STAR,SUM_TIMER_WAIT/1000000000000,SUM_LOCK_TIME/1000000000000,SUM_ROWS_EXAMINED,SUM_ROWS_AFFECTED FROM performance_schema.events_statements_summary_by_digest WHERE SCHEMA_NAME='perkflow' ORDER BY SUM_TIMER_WAIT DESC;"))
 
 def monitor(stop, directory, id):
     index=0
@@ -145,15 +145,15 @@ def run(args):
     prefix=args.name.replace('-','')[:12]+'_'
     setup=http('/__perf/setup',dict(id=args.id,stock=args.stock,quota=args.quota,users=1 if args.single_user else args.users,prefix=prefix,awardStock=args.award_stock,awardKinds=args.award_kinds,awardRate=f'{1/args.award_kinds:.8f}'))
     write(directory/'setup.json',setup)
-    (directory/'initial-stock.tsv').write_text(sql(f'SELECT award_id,award_count,award_surplus_count FROM lottery.activity_prize WHERE activity_id={args.id} ORDER BY award_id;'))
-    write(directory/'initial-redis.json',{'awards':{f'p{args.id}_{i}':redis('GET',f'lottery_activity_prize_stock_count_{args.id}_p{args.id}_{i}').strip() for i in range(args.award_kinds)}})
+    (directory/'initial-stock.tsv').write_text(sql(f'SELECT award_id,award_count,award_surplus_count FROM perkflow.activity_prize WHERE activity_id={args.id} ORDER BY award_id;'))
+    write(directory/'initial-redis.json',{'awards':{f'p{args.id}_{i}':redis('GET',f'perkflow_activity_prize_stock_count_{args.id}_p{args.id}_{i}').strip() for i in range(args.award_kinds)}})
     write(directory/'parameters.json',vars(args))
     digest(directory/'sql-before.tsv')
     (directory/'slow-before.tsv').write_text(slow_queries())
     write(directory/'before.json',{'mysql':mysql_metrics(),'app':http('/__perf/metrics'),'lag':http('/__perf/lag')})
     if args.slow_ms:
         # 仅隔离压测库：模拟真实 TX1 慢 SQL，每个独立用户的行仍可并发更新。
-        injection = (f"CREATE TRIGGER lottery.perf_slow_{args.id} BEFORE UPDATE ON lottery.user_activity_quota "
+        injection = (f"CREATE TRIGGER perkflow.perf_slow_{args.id} BEFORE UPDATE ON perkflow.user_activity_quota "
                      f"FOR EACH ROW DO IF(NEW.activity_id={args.id}, SLEEP({args.slow_ms / 1000}), 0);")
         (directory/'slow-sql.txt').write_text(injection + '\n')
         sql(injection)
@@ -184,7 +184,7 @@ def run(args):
         drain=[]
         while True:
             # 严格按上游→下游顺序采样（Redis WAL → RocketMQ Lag → MySQL 状态），避免先读到旧的 0 积压后再看到 WAL 归零。
-            wal_remaining=int(redis('HLEN','lottery_fast_wal').strip() or 0)
+            wal_remaining=int(redis('HLEN','perkflow_fast_wal').strip() or 0)
             lag=http('/__perf/lag')
             current=snapshot(args.id)
             drain.append({'time':int(time.time()*1000), **current, 'walRemaining':wal_remaining, 'lag':lag})
@@ -209,7 +209,7 @@ def run(args):
         stop.set()
         thread.join(timeout=25)
         if args.slow_ms:
-            sql(f"DROP TRIGGER lottery.perf_slow_{args.id};")
+            sql(f"DROP TRIGGER perkflow.perf_slow_{args.id};")
     print(directory.name+' 已执行并对账',flush=True)
 
 if __name__=='__main__':

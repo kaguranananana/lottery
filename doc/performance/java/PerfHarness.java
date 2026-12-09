@@ -1,24 +1,24 @@
 import org.springframework.beans.factory.annotation.Value;
-import com.anontokyo.lottery.LotteryApplication;
-import com.anontokyo.lottery.interfaces.web.DrawAdmission;
+import com.anontokyo.perkflow.PerkFlowApplication;
+import com.anontokyo.perkflow.interfaces.web.DrawAdmission;
 import org.springframework.boot.web.servlet.FilterRegistrationBean;
 import org.springframework.context.annotation.Bean;
 import javax.servlet.Filter;
 import javax.servlet.http.HttpServletRequest;
 import javax.servlet.http.HttpServletRequestWrapper;
-import com.anontokyo.lottery.application.mq.producer.OutboxDispatcher;
-import com.anontokyo.lottery.common.Constants;
-import com.anontokyo.lottery.domain.activity.model.aggregates.ActivityConfigRich;
-import com.anontokyo.lottery.domain.activity.model.req.ActivityConfigReq;
-import com.anontokyo.lottery.domain.activity.model.vo.*;
-import com.anontokyo.lottery.domain.activity.service.deploy.IActivityDeploy;
-import com.anontokyo.lottery.domain.activity.service.lifecycle.ActivityLifecycleService;
+import com.anontokyo.perkflow.application.mq.producer.OutboxDispatcher;
+import com.anontokyo.perkflow.common.Constants;
+import com.anontokyo.perkflow.domain.activity.model.aggregates.ActivityConfigRich;
+import com.anontokyo.perkflow.domain.activity.model.req.ActivityConfigReq;
+import com.anontokyo.perkflow.domain.activity.model.vo.*;
+import com.anontokyo.perkflow.domain.activity.service.deploy.IActivityDeploy;
+import com.anontokyo.perkflow.domain.activity.service.lifecycle.ActivityLifecycleService;
 import com.zaxxer.hikari.HikariDataSource;
 import com.zaxxer.hikari.metrics.IMetricsTracker;
 import org.springframework.boot.SpringApplication;
 import org.springframework.context.ConfigurableApplicationContext;
 import org.springframework.web.bind.annotation.*;
-import com.anontokyo.lottery.application.mq.producer.RocketMqProducer;
+import com.anontokyo.perkflow.application.mq.producer.RocketMqProducer;
 import org.apache.rocketmq.client.producer.DefaultMQProducer;
 import java.lang.management.*;
 import java.math.BigDecimal;
@@ -54,7 +54,7 @@ public class PerfHarness {
 
     private static void launch(String[] args) throws Exception {
         // 主应用与测试控制器使用同一真实 Spring 上下文，不替换业务组件。
-        SpringApplication application = new SpringApplication(LotteryApplication.class, PerfHarness.class, PerfTiming.class);
+        SpringApplication application = new SpringApplication(PerkFlowApplication.class, PerfHarness.class, PerfTiming.class);
         application.addInitializers(applicationContext -> {
             if (!"127.0.0.1".equals(applicationContext.getEnvironment().getProperty("server.address"))) {
                 throw new IllegalStateException("压测控制面与合成身份只允许监听 127.0.0.1");
@@ -68,16 +68,16 @@ public class PerfHarness {
         PoolTiming timing = new PoolTiming();
         timings.put(pool.getPoolName(), timing);
         pool.setMetricsTrackerFactory((name, stats) -> timing);
-        admin = new DefaultMQProducer("lottery-perf-inspect");
-        admin.setNamesrvAddr(context.getEnvironment().getRequiredProperty("lottery.rocketmq.nameserver"));
+        admin = new DefaultMQProducer("perkflow-perf-inspect");
+        admin.setNamesrvAddr(context.getEnvironment().getRequiredProperty("perkflow.rocketmq.nameserver"));
         admin.start();
         Runtime.getRuntime().addShutdownHook(new Thread(admin::shutdown));
     }
 
     @Bean
     public FilterRegistrationBean<Filter> perfIdentity(
-            @Value("${lottery.draw.local-demo-enabled:false}") boolean demoEnabled,
-            @Value("${lottery.draw.local-demo-user:}") String fixedDemoUser) {
+            @Value("${perkflow.draw.local-demo-enabled:false}") boolean demoEnabled,
+            @Value("${perkflow.draw.local-demo-user:}") String fixedDemoUser) {
         // 仅独立 loopback 压测进程装配，模拟已经认证的 Servlet Principal。
         FilterRegistrationBean<Filter> registration = new FilterRegistrationBean<>();
         // 演示时身份必须由会话或固定账户提供，压测头不能绕过白名单。
@@ -201,8 +201,8 @@ public class PerfHarness {
     @GetMapping("/__perf/lag")
     public Map<String, Object> lag() throws Exception {
         Map<String, Object> result = new LinkedHashMap<>();
-        result.put("lottery-perf-stock", queueLag("lottery-perf-stock", RocketMqProducer.STOCK_TOPIC));
-        result.put("lottery-perf-invoice", queueLag("lottery-perf-invoice", RocketMqProducer.FULFILLMENT_TOPIC));
+        result.put("perkflow-perf-stock", queueLag("perkflow-perf-stock", RocketMqProducer.STOCK_TOPIC));
+        result.put("perkflow-perf-invoice", queueLag("perkflow-perf-invoice", RocketMqProducer.FULFILLMENT_TOPIC));
         return result;
     }
 
@@ -238,6 +238,6 @@ public class PerfHarness {
     }
 
     private static Connection connection() throws SQLException {
-        return DriverManager.getConnection("jdbc:mysql://127.0.0.1:13349/lottery?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=Asia/Shanghai&rewriteBatchedStatements=true", "root", "perf-only");
+        return DriverManager.getConnection("jdbc:mysql://127.0.0.1:13349/perkflow?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=Asia/Shanghai&rewriteBatchedStatements=true", "root", "perf-only");
     }
 }

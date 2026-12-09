@@ -37,13 +37,13 @@ def diagnose(directory: Path) -> dict:
     # 身份校验复用既有工具；本脚本没有启动、迁移、删除或重置入口。
     verify()
     directory.mkdir(parents=True, exist_ok=False)
-    mapper = ET.parse(ROOT / 'lottery-interfaces/src/main/resources/mybatis/mapper/DrawOrder_Mapper.xml').getroot()
+    mapper = ET.parse(ROOT / 'perkflow-interfaces/src/main/resources/mybatis/mapper/DrawOrder_Mapper.xml').getroot()
     queries = {}
     for name, limit in (('scanFulfillmentEventStatus', 100),):
         # 直接提取生产 Mapper 的 SQL，避免手工复制导致诊断条件与业务不一致。
         element = mapper.find(f"select[@id='{name}']")
         queries[name] = ' '.join(''.join(element.itertext()).split()).replace('#{limit}', str(limit))
-    tables = ['lottery.draw_order']
+    tables = ['perkflow.draw_order']
     write(directory / 'metrics-before.json', {'mysql': mysql_metrics(),
         'lockWaits': sql('SELECT * FROM performance_schema.data_lock_waits;')})
     counts = ' UNION ALL '.join(f"SELECT '{table}',COUNT(*) FROM {table}" for table in tables)
@@ -52,19 +52,19 @@ def diagnose(directory: Path) -> dict:
         'orderRows': sql(counts + ';').strip(),
         'takeAndQuotaRows': sql(' UNION ALL '.join(
             f"SELECT '{schema}.{table}',COUNT(*) FROM {schema}.{table}"
-            for schema in ('lottery',)
+            for schema in ('perkflow',)
             for table in ('draw_participation', 'user_activity_quota')) + ';').strip(),
         'globalRows': sql(' UNION ALL '.join(
-            f"SELECT '{table}',COUNT(*) FROM lottery.{table}"
+            f"SELECT '{table}',COUNT(*) FROM perkflow.{table}"
             for table in ('activity', 'activity_prize')) + ';').strip(),
         'orderStates': sql(' UNION ALL '.join(
             f"SELECT '{table}',stock_settlement_event_status,fulfillment_event_status,award_fulfillment_status,COUNT(*) FROM {table} GROUP BY stock_settlement_event_status,fulfillment_event_status,award_fulfillment_status"
             for table in tables) + ';').strip(),
-        'tableSizes': sql("SELECT table_schema,table_name,table_rows,data_length,index_length FROM information_schema.tables WHERE table_schema = 'lottery' ORDER BY table_schema,table_name;").strip(),
+        'tableSizes': sql("SELECT table_schema,table_name,table_rows,data_length,index_length FROM information_schema.tables WHERE table_schema = 'perkflow' ORDER BY table_schema,table_name;").strip(),
         'parameters': sql('SELECT VERSION(),@@innodb_flush_log_at_trx_commit,@@sync_binlog,@@transaction_isolation,@@innodb_buffer_pool_size;').strip(),
     }
     write(directory / 'initial-data.json', data)
-    (directory / 'indexes.tsv').write_text(sql("SELECT table_schema,table_name,index_name,seq_in_index,column_name FROM information_schema.statistics WHERE table_schema = 'lottery' ORDER BY table_schema,table_name,index_name,seq_in_index;"))
+    (directory / 'indexes.tsv').write_text(sql("SELECT table_schema,table_name,index_name,seq_in_index,column_name FROM information_schema.statistics WHERE table_schema = 'perkflow' ORDER BY table_schema,table_name,index_name,seq_in_index;"))
     for table in tables:
         for name, query in queries.items():
             # 保留实际执行 SQL 及计划供重新运行核对。
@@ -77,14 +77,14 @@ def diagnose(directory: Path) -> dict:
                 (directory / (stem + f'-analyze-{repeat}.txt')).write_text(sql('EXPLAIN ANALYZE ' + statement + ';'))
     summarize_plans(directory)
     union = ' UNION ALL '.join(f'SELECT * FROM {table}' for table in tables)
-    takes = 'SELECT u_id,activity_id,take_id FROM lottery.draw_participation'
+    takes = 'SELECT u_id,activity_id,take_id FROM perkflow.draw_participation'
     audit = {
-        'scope': '全部现存 lottery MySQL 数据；不含 Redis/RocketMQ 审计',
+        'scope': '全部现存 perkflow MySQL 数据；不含 Redis/RocketMQ 审计',
         'orders': sql(f'SELECT COUNT(*),COUNT(DISTINCT order_id),COUNT(DISTINCT take_id),SUM(stock_settlement_event_status<>1),SUM(fulfillment_event_status<>1 OR award_fulfillment_status<>1),SUM(stock_settlement_event_status=4) FROM ({union}) o;').strip(),
         'takes': sql(f'SELECT COUNT(*),COUNT(*)-COUNT(DISTINCT take_id) FROM ({takes}) t;').strip(),
         'takeMismatch': sql(f'SELECT COUNT(*) FROM ({union}) o LEFT JOIN ({takes}) t ON o.take_id=t.take_id WHERE t.take_id IS NULL OR o.u_id<>t.u_id OR o.activity_id<>t.activity_id;').strip(),
-        'negativeStock': sql('SELECT COUNT(*) FROM lottery.activity_prize WHERE award_surplus_count<0;').strip(),
-        'quota': sql('SELECT SUM(total_count-left_count),SUM(left_count<0) FROM lottery.user_activity_quota;').strip(),
+        'negativeStock': sql('SELECT COUNT(*) FROM perkflow.activity_prize WHERE award_surplus_count<0;').strip(),
+        'quota': sql('SELECT SUM(total_count-left_count),SUM(left_count<0) FROM perkflow.user_activity_quota;').strip(),
         'ordersUnchangedDuringDiagnosis': sql(counts + ';').strip() == data['orderRows'],
     }
     write(directory / 'mysql-audit.json', audit)

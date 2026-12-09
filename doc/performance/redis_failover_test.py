@@ -13,16 +13,16 @@ import time
 from run import BASE, audit, command, http as control, redis, sentinel_master_port, snapshot, write
 
 PORT_TO_CONTAINER = {
-    17581: 'lottery-rocketmq-perf-redis-1-1',
-    17582: 'lottery-rocketmq-perf-redis-2-1',
-    17583: 'lottery-rocketmq-perf-redis-3-1',
+    17581: 'perkflow-rocketmq-perf-redis-1-1',
+    17582: 'perkflow-rocketmq-perf-redis-2-1',
+    17583: 'perkflow-rocketmq-perf-redis-3-1',
 }
 SENTINEL_PORTS = (27581, 27582, 27583)
 
 
 def redis_on(port, *args):
     return command([
-        'docker', 'exec', 'lottery-rocketmq-perf-redis-net-1',
+        'docker', 'exec', 'perkflow-rocketmq-perf-redis-net-1',
         'redis-cli', '-p', str(port), '--raw', *args,
     ])
 
@@ -228,7 +228,7 @@ def main():
 
     # 6. 等待 WAL + RocketMQ + MySQL 异步排空并对账
     def drained():
-        wal_rem = int(redis('HLEN', 'lottery_fast_wal').strip() or 0)
+        wal_rem = int(redis('HLEN', 'perkflow_fast_wal').strip() or 0)
         lag = control('/__perf/lag')
         cur = snapshot(args.id)
         return (wal_rem == 0

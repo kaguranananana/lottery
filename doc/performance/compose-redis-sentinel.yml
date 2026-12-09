@@ -1,7 +1,7 @@
 # 独立压测栈（Redis 1 主 2 从 + 3 哨兵高可用模式）；端口仅绑定本机，不挂载其它项目数据。
 # redis-net 仅提供共享 loopback 命名空间，使容器内节点与宿主机 Spring Boot 均通过 127.0.0.1:<port> 访问；
 # 停止单个 redis-* 容器时仅关闭对应 Redis 实例，不影响其它 Redis 节点与 Sentinel。
-name: lottery-rocketmq-perf
+name: perkflow-rocketmq-perf
 services:
   mysql:
     image: mysql:8.0.46

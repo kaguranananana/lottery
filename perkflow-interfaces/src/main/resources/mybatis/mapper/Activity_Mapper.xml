@@ -1,0 +1,65 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.anontokyo.perkflow.infrastructure.dao.IActivityDao">
+
+    <resultMap id="activityMap" type="com.anontokyo.perkflow.infrastructure.po.Activity">
+        <id column="id" property="id"/>
+        <result column="activity_id" property="activityId"/>
+        <result column="activity_name" property="activityName"/>
+        <result column="activity_desc" property="activityDesc"/>
+        <result column="begin_date_time" property="beginDateTime"/>
+        <result column="end_date_time" property="endDateTime"/>
+        <result column="take_count" property="takeCount"/>
+        <result column="state" property="state"/>
+        <result column="creator" property="creator"/>
+        <result column="create_time" property="createTime"/>
+        <result column="update_time" property="updateTime"/>
+    </resultMap>
+
+    <insert id="insert" parameterType="com.anontokyo.perkflow.infrastructure.po.Activity">
+        INSERT INTO activity
+        (activity_id, activity_name, activity_desc, begin_date_time, end_date_time,
+         take_count, state, creator, create_time, update_time)
+        VALUES
+            (#{activityId}, #{activityName}, #{activityDesc}, #{beginDateTime}, #{endDateTime},
+             #{takeCount}, #{state}, #{creator}, now(), now())
+    </insert>
+
+    <select id="queryActivityById" parameterType="java.lang.Long" resultType="com.anontokyo.perkflow.infrastructure.po.Activity">
+        SELECT activity_id, activity_name, activity_desc, begin_date_time, end_date_time,
+               take_count, state, creator, create_time, update_time
+        FROM activity
+        WHERE activity_id = #{activityId}
+    </select>
+
+    <!-- 启动和预热共用活动行锁，防止另一启动者在 RUNNING 后回填丢失库存。 -->
+    <select id="queryActivityForUpdate" resultMap="activityMap">
+        SELECT id, activity_id, state, begin_date_time, end_date_time
+        FROM activity WHERE activity_id = #{activityId} FOR UPDATE
+    </select>
+
+    <update id="alterState" parameterType="com.anontokyo.perkflow.domain.activity.model.vo.AlterStateVO">
+        UPDATE activity
+        SET state = #{afterState}, update_time = now()
+        WHERE activity_id = #{activityId}
+          AND state = #{beforeState}
+    </update>
+    <select id="scanToDoActivityList" resultType="com.anontokyo.perkflow.infrastructure.po.Activity">
+        <!-- 游标按自增 id 推进，查询必须同时返回该列。 -->
+        SELECT id, activity_id, activity_name, begin_date_time, end_date_time, state, creator
+        FROM activity
+        WHERE id > #{id}
+          AND ((state = 4 AND begin_date_time &lt;= NOW())
+            OR (state = 5 AND end_date_time &lt;= NOW()))
+        ORDER BY ID ASC
+            LIMIT 10
+    </select>
+
+    <select id="queryRunningActivityList" resultMap="activityMap">
+        SELECT activity_id, activity_name, activity_desc, begin_date_time, end_date_time, state
+        FROM activity
+        WHERE state = 5 AND begin_date_time &lt;= NOW() AND end_date_time &gt;= NOW()
+        ORDER BY activity_id
+    </select>
+
+</mapper>

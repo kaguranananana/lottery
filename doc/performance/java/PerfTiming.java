@@ -56,7 +56,7 @@ public class PerfTiming {
         long nanos = 0;
         long errors = 0;
         for (Map.Entry<String, Timing> entry : VALUES.entrySet()) {
-            if (entry.getKey().startsWith("stage/LotteryScheduledTasks.")) {
+            if (entry.getKey().startsWith("stage/PerkFlowScheduledTasks.")) {
                 calls += entry.getValue().calls.sum();
                 nanos += entry.getValue().nanos.sum();
                 errors += entry.getValue().errors.sum();
@@ -105,21 +105,21 @@ public class PerfTiming {
     /** 业务阶段为包含式计时，不能把嵌套方法耗时直接相加。 */
     @Aspect
     public static class StageTiming {
-        @Around("execution(* com.anontokyo.lottery.infrastructure.utils.RedisDrawGateway.executeBatch(..)) || "
-                + "execution(* com.anontokyo.lottery.infrastructure.repository.OrderRepository.persistDrawBatch(..)) || "
-                + "execution(* com.anontokyo.lottery.infrastructure.repository.OrderRepository.markUserAwardGrantedBatch(..)) || "
-                + "execution(* com.anontokyo.lottery.infrastructure.repository.OrderRepository.scan*(..)) || "
-                + "execution(* com.anontokyo.lottery.application.worker.LotteryScheduledTasks.*(..)) || "
-                + "execution(* com.anontokyo.lottery.application.mq.producer.RocketMqProducer.send*(..)) || "
-                + "execution(* com.anontokyo.lottery.application.mq.consumer.*.onBatchMessage(..)) || "
-                + "execution(* com.anontokyo.lottery.application.mq.consumer.*.onMessage(..))")
+        @Around("execution(* com.anontokyo.perkflow.infrastructure.utils.RedisDrawGateway.executeBatch(..)) || "
+                + "execution(* com.anontokyo.perkflow.infrastructure.repository.OrderRepository.persistDrawBatch(..)) || "
+                + "execution(* com.anontokyo.perkflow.infrastructure.repository.OrderRepository.markUserAwardGrantedBatch(..)) || "
+                + "execution(* com.anontokyo.perkflow.infrastructure.repository.OrderRepository.scan*(..)) || "
+                + "execution(* com.anontokyo.perkflow.application.worker.PerkFlowScheduledTasks.*(..)) || "
+                + "execution(* com.anontokyo.perkflow.application.mq.producer.RocketMqProducer.send*(..)) || "
+                + "execution(* com.anontokyo.perkflow.application.mq.consumer.*.onBatchMessage(..)) || "
+                + "execution(* com.anontokyo.perkflow.application.mq.consumer.*.onMessage(..))")
         public Object time(ProceedingJoinPoint call) throws Throwable {
             String previous = ROLE.get();
             Object[] arguments = call.getArgs();
             // 消费阶段按实际业务监听器区分。
             if (call.getSignature().getName().equals("onMessage") || call.getSignature().getName().equals("onBatchMessage")) {
                 ROLE.set("consumer/" + call.getSignature().getDeclaringType().getSimpleName());
-            } else if (call.getSignature().getDeclaringTypeName().endsWith("LotteryScheduledTasks")) {
+            } else if (call.getSignature().getDeclaringTypeName().endsWith("PerkFlowScheduledTasks")) {
                 // 扫描和该任务线程上的投递 SQL 使用同一个任务阶段标签。
                 ROLE.set("job/" + call.getSignature().getName());
             }
